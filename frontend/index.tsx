@@ -8,6 +8,7 @@ import {
 } from 'millennium';
 import { useEffect, useState } from 'react';
 import { attachExistingBigPicture, createLibraryMenuItem } from './steam/serve-hooks';
+import { installServeFallbacks, removeServeFallbacks } from './steam/serve-fallbacks';
 import { getSteamDesktopWindow } from './steam/windows';
 import { RouteParamsContext, useRouteParams } from './steam/route-params';
 import { UpstreamPage } from './artwork-page';
@@ -102,6 +103,7 @@ export default definePlugin(() => ({
   content: <PluginSettingsPage />,
   onDismount() {
     disposeLibraryPatches();
+    removeServeFallbacks();
     restoreAppOverviews();
     routerHook.removeRoute('/steamgriddb/:appid/:assetType?');
   },
@@ -117,3 +119,6 @@ export { popupParams, popupCreated } from './steam/serve-hooks';
 export const libraryMenuItem = createLibraryMenuItem((appid) => {
   void openSteamGridDBForApp(appid);
 });
+
+// Where Millennium served Steam's code without the patches above (seen on Linux).
+installServeFallbacks(libraryMenuItem);

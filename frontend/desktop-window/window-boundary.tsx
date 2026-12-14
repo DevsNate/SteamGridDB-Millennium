@@ -4,6 +4,7 @@ import { desktopPageStyles } from './styles/page';
 import { artworkToolbarStyles } from './styles/toolbar';
 import { BigPicturePresentation, bigPictureRootClasses } from './big-picture-presentation';
 import { isolateFromTheme } from './theme-isolation';
+import { startAppearance } from './appearance';
 import { dropDesktopUIClass } from './ui-class';
 import { observeDesktopHeader } from './header';
 import { libraryPreviewStyles } from './styles/library-preview';
@@ -72,7 +73,9 @@ export const PageWindowBoundary = ({ desktop = false, children }: { desktop?: bo
     const stopHeader = desktop ? observeDesktopHeader(node) : undefined;
     const restoreTheme = desktop ? isolateFromTheme(node.ownerDocument) : undefined;
     const restoreDesktopUI = desktop ? dropDesktopUIClass(node.ownerDocument) : undefined;
-    release.current = () => { restoreDesktopUI?.(); restoreTheme?.(); stopHeader?.(); unregister(); };
+    // After isolation: Follow theme asks it to let the theme's own file through.
+    const stopAppearance = desktop ? startAppearance(node.ownerDocument) : undefined;
+    release.current = () => { stopAppearance?.(); restoreDesktopUI?.(); restoreTheme?.(); stopHeader?.(); unregister(); };
   }, [desktop]);
 
   return (

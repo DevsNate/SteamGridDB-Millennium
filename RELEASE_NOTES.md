@@ -1,26 +1,21 @@
-## New: Collections
+## New: Desktop window appearance
 
-Restyle your library with a whole SteamGridDB collection at once. Open the **Collections** tab to start.
+The desktop window can now match your Steam theme. Pick it in the plugin's settings under **Desktop Window → Appearance**:
 
-- Browse your own SteamGridDB collections, and add any public one by link or ID.
-- Collections open as a grid of their games, and show which ones are in your library.
-- **Apply to My Library** opens a review page that lists every change before anything is written. Apply the whole collection or only the games you select, and leave single games out with **Exclude**.
-- Your existing custom artwork is kept unless you turn on **Replace My Custom Artwork**. Choose which artwork types to apply.
-- Games with several artworks of one type wait for your pick on a **Choose** page, or **Use First for the Rest** takes the first one for every game left. **Choose Again** asks again for games that already show the collection's artwork.
-- Games that aren't recognized can be matched to an owned Steam game or a local non-Steam shortcut. Your matches are remembered.
-- Applying shows progress, keeps going if you leave the page, and can be cancelled. **Apply** again retries only what failed or didn't start.
-- Collection contents come from SteamGridDB's undocumented website API, which may change. The tab is in English only for now. Applied changes have no undo; reset single artwork from the Manage tab.
+- **Default:** Big Picture's own colors, as before.
+- **Fluent:** neutral grays and the Segoe font, to match Fluenty-style themes.
+- **Follow Theme:** uses the colors and font your theme provides for this window. Themes that provide none look like Default.
 
-## Improvements
+## Upstream fixes
 
-- The API Key can be pasted and saved on the setup screen itself, so Big Picture no longer needs another plugin to get started. Plugins Hub is now optional.
-- Artwork downloads are limited to SteamGridDB's and Steam's servers.
-- Turning the plugin off now also removes the hook it adds to Steam's library data for instant shortcut icons.
+- Clicking or pressing A on the preview in the Official artwork popup no longer applies it right away. Only **Apply** does.
+- Custom icons for Steam games now show in the library right after you apply or reset them.
+- The icon preview in the Official artwork popup is smaller.
 
-## Fixes
+## Port fixes
 
-- Artwork tabs no longer keep loading forever when SteamGridDB returns an error page.
-- Fixed flickering tab names on the desktop with some themes.
+- "Change Artwork..." no longer goes missing from the library's right-click menu when the Epic Games plugin is installed.
+- If Millennium loads Steam without the plugin's changes, which has happened on Linux, the plugin now adds "Change Artwork..." and its window setup itself.
 
 ## Install
 
@@ -28,7 +23,7 @@ Restyle your library with a whole SteamGridDB collection at once. Open the **Col
 2. Put it in `Steam\millennium\plugins\`.
 3. Restart Steam and enable SteamGridDB in Millennium's plugin settings.
 
-Updating from 1.0: replace the old `steamgriddb.star` and restart Steam. Your API Key and settings are kept.
+Updating from 1.0 or 1.1: replace the old `steamgriddb.star` and restart Steam. Your API Key and settings are kept.
 
 ## Requirements
 

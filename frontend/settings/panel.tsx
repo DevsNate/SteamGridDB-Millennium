@@ -3,6 +3,7 @@ import { DialogButton, Field, Focusable, PanelSection, PanelSectionRow } from '@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QuickAccessSettings from '../../src/components/qam-contents/QuickAccessSettings';
 import { ApiKeyField } from './api-key-field';
+import { AppearanceSettings } from './appearance-settings';
 import { SettingsProvider } from '../../src/hooks/useSettings';
 import { clearApiKey, getApiKeyStatus, setApiKey } from '../services/backend';
 import { bigPictureRootClasses } from '../desktop-window/big-picture-presentation';
@@ -75,6 +76,7 @@ export const PluginSettingsPage = () => {
       <style>{pluginSettingsStyles}</style>
       <SettingsProvider>
         <ApiKeySettings />
+        <AppearanceSettings />
         <QuickAccessSettings />
       </SettingsProvider>
     </div>

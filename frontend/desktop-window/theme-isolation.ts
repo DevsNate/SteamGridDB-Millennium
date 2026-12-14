@@ -19,20 +19,46 @@ const isThemeSheet = (node: Node): node is HTMLLinkElement | HTMLStyleElement =>
   return false;
 };
 
-type Isolation = { users: number; stop: () => void };
+// The one theme stylesheet that may be let through: a file a theme ships for this window, named
+// steamgriddb.css. It is allowed only while the Appearance setting is Follow theme (appearance.ts).
+const isThemeFile = (node: Node): node is HTMLLinkElement => {
+  if (!(node instanceof node.ownerDocument!.defaultView!.HTMLLinkElement) || !node.href.startsWith('https://millennium.host/')) return false;
+  try {
+    return new URL(node.href).pathname.endsWith('/steamgriddb.css');
+  } catch {
+    return false;
+  }
+};
+
+export const hasThemeFile = (doc: Document): boolean => Array.from(doc.head.querySelectorAll('link')).some(isThemeFile);
+
+type Isolation = { users: number; stop: () => void; allowThemeFile: boolean; refresh: () => void };
 // One isolation per document, shared by every page mounted in it, so a page
 // unmounting after its replacement mounted can't bring the theme back.
 const isolations = new WeakMap<Document, Isolation>();
 
-const startIsolation = (doc: Document): (() => void) => {
+const startIsolation = (doc: Document): Isolation => {
   const original = new Map<HTMLLinkElement | HTMLStyleElement, string | null>();
+  const restore = (node: HTMLLinkElement | HTMLStyleElement) => {
+    if (!original.has(node)) return;
+    const media = original.get(node)!;
+    original.delete(node);
+    if (media === null) node.removeAttribute('media');
+    else node.setAttribute('media', media);
+  };
   const disable = (node: Node) => {
     if (!node.ownerDocument?.defaultView || !isThemeSheet(node)) return;
+    if (isolation.allowThemeFile && isThemeFile(node)) {
+      restore(node);
+      return;
+    }
     if (!original.has(node)) original.set(node, node.getAttribute('media'));
     if (node.getAttribute('media') !== offMedia) node.setAttribute('media', offMedia);
   };
+  const refresh = () => doc.head.querySelectorAll('link, style').forEach(disable);
+  const isolation: Isolation = { users: 0, stop: () => undefined, allowThemeFile: false, refresh };
 
-  doc.head.querySelectorAll('link, style').forEach(disable);
+  refresh();
   const observer = new (doc.defaultView ?? window).MutationObserver((records) => {
     for (const record of records) {
       if (record.type === 'attributes') disable(record.target);
@@ -41,19 +67,24 @@ const startIsolation = (doc: Document): (() => void) => {
   });
   observer.observe(doc.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['media'] });
 
-  return () => {
+  isolation.stop = () => {
     observer.disconnect();
-    for (const [node, media] of original) {
-      if (media === null) node.removeAttribute('media');
-      else node.setAttribute('media', media);
-    }
+    for (const node of Array.from(original.keys())) restore(node);
   };
+  return isolation;
+};
+
+export const setThemeFileAllowed = (doc: Document, allowed: boolean): void => {
+  const isolation = isolations.get(doc);
+  if (!isolation || isolation.allowThemeFile === allowed) return;
+  isolation.allowThemeFile = allowed;
+  isolation.refresh();
 };
 
 export const isolateFromTheme = (doc: Document): (() => void) => {
   let isolation = isolations.get(doc);
   if (!isolation) {
-    isolation = { users: 0, stop: startIsolation(doc) };
+    isolation = startIsolation(doc);
     isolations.set(doc, isolation);
   }
   isolation.users += 1;

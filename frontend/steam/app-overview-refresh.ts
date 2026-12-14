@@ -79,7 +79,13 @@ export const refreshAppOverview = (appid: number, changes: Overrides) => {
 
 /** Makes the library load a Steam game's icon again from Steam's cache. */
 export const refreshSteamIcon = (appid: number) => {
-  refreshAppOverview(appid, { local_cache_version: Math.floor(Date.now() / 1000) });
+  const overview = appStoreOf()?.GetAppOverviewByAppID?.(appid);
+  if (!overview?.icon_hash) return;
+  // Same value as upstream's src/utils/bumpSteamIconCacheVersion.ts: the low 8 bits are
+  // Steam's flags for which assets are cached, so keep them, mark the icon cached, and
+  // put the new timestamp above them.
+  const flags = (overview.local_cache_version ?? 0) % 256;
+  refreshAppOverview(appid, { local_cache_version: Date.now() * 256 + (flags | (1 << 4)) });
 };
 
 /** Shows a shortcut's new icon now; '' shows no icon until Steam restarts. */

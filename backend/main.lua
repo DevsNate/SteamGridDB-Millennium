@@ -31,7 +31,7 @@ local fs = require("fs")
 local json = require("json")
 
 local SGDB_API_BASE = "https://www.steamgriddb.com/api/v2"
-local USER_AGENT = "steamgriddb-millennium/1.1"
+local USER_AGENT = "steamgriddb-millennium/1.2"
 -- Millennium v3.3.1 cancels child RPC calls after 30 seconds. Leave enough
 -- headroom for response parsing, image conversion, and filesystem work.
 local RPC_NETWORK_TIMEOUT_SECONDS = 20
@@ -1128,14 +1128,16 @@ local SELF = [[(window.PLUGIN_LIST&&#{{self}})]]
 
 local patches = {
     -- "Change Artwork..." after Manage in the library context menu, under the
-    -- same kiosk-mode gate, on every render of the menu.
+    -- same kiosk-mode gate, on every render of the menu. Millennium applies plugins'
+    -- patches in name order, and a plugin before ours may already have wrapped the call,
+    -- e.g. Epic Games: `(f)(this.BuildManageSubmenu(a,b,c),a)`. Both forms match.
     {
         file = [[sp\.js]],
-        find = [[![\w$]+\.[\w$]+\.BKioskModeLocked\(\)&&this\.BuildManageSubmenu\([\w$]+,[\w$]+,[\w$]+\),]],
+        find = [[![\w$]+\.[\w$]+\.BKioskModeLocked\(\)&&[^,;]*?this\.BuildManageSubmenu\([\w$]+,[\w$]+,[\w$]+\)(?:,[\w$]+\))?,]],
         transforms = {
             {
-                match = [[(![\w$]+\.[\w$]+\.BKioskModeLocked\(\))&&this\.BuildManageSubmenu\(([\w$]+),([\w$]+),([\w$]+)\),]],
-                replace = [[\1&&this.BuildManageSubmenu(\2,\3,\4),\1&&]] .. SELF .. [[?.libraryMenuItem?.(\2),]],
+                match = [[(![\w$]+\.[\w$]+\.BKioskModeLocked\(\))&&([^,;]*?this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\)(?:,[\w$]+\))?),]],
+                replace = [[\1&&\2,\1&&]] .. SELF .. [[?.libraryMenuItem?.(\3),]],
             },
         },
     },

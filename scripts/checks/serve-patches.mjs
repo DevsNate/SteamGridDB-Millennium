@@ -73,6 +73,22 @@ assert.match(sp, /&&this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\),(![\w$.]+
 assert.match(sp, /static CreatePopup\(([\w$]+),([\w$]+)\)\{\2=\(window\.PLUGIN_LIST&&window\.PLUGIN_LIST\['steamgriddb'\]\)\?\.popupParams\?\.\(\1,\2\)\?\?\2;/);
 assert.match(sp, /\?\.popupCreated\?\.\(arguments\[0\],([\w$]+)\),\{popup:\1,element:/);
 
+// Millennium applies plugins' patches in name order, so Epic Games (k0d13/steam-epic-games)
+// wraps the Manage call before the menu patch runs. Its patch, as published:
+{
+  let other = readFileSync(spPath, 'utf8');
+  const epicFind = /this\.BuildManageSubmenu\([^)]*\)/.exec(other);
+  const epicRegion = epicFind[0].replace(/this\.BuildManageSubmenu\(([\w$]+),([\w$]+),([\w$]+)\)/g,
+    "(window.PLUGIN_LIST['epic-games']?.ManageSubmenu??(m=>m))(this.BuildManageSubmenu($1,$2,$3),$1)");
+  other = other.slice(0, epicFind.index) + epicRegion + other.slice(epicFind.index + epicFind[0].length);
+  const [, find, [[match, replace]]] = patches.find(([, find]) => find.includes('BuildManageSubmenu'));
+  assert.equal([...other.matchAll(new RegExp(find, 'g'))].length, 1, 'The menu patch must still match after Epic Games');
+  const found = new RegExp(find).exec(other);
+  other = other.slice(0, found.index) + found[0].replace(new RegExp(match, 'g'), replacement(replace)) + other.slice(found.index + found[0].length);
+  assert.doesNotThrow(() => new vm.Script(other, { filename: 'sp.js' }), 'sp.js with both menu patches must still parse');
+  assert.match(other, /\(m=>m\)\)\(this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\),\1\),(![\w$.]+\.BKioskModeLocked\(\))&&\(window\.PLUGIN_LIST&&window\.PLUGIN_LIST\['steamgriddb'\]\)\?\.libraryMenuItem\?\.\(\1\),/);
+}
+
 // The guard keeps CreatePopup working before Millennium defines PLUGIN_LIST.
 const guard = new Function('window', `return ${self}?.popupParams?.('SP BPM_uid0', 1) ?? 1;`);
 assert.equal(guard({}), 1);
