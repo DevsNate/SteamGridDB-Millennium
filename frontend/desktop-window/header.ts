@@ -1,3 +1,5 @@
+import { tabbedPageSelector } from './steam-classes';
+
 export const observeDesktopHeader = (page: HTMLElement): (() => void) => {
   const owner = page.ownerDocument.defaultView;
   if (!owner) return () => undefined;
@@ -13,7 +15,7 @@ export const observeDesktopHeader = (page: HTMLElement): (() => void) => {
   // Page mutations are frequent (the asset grid); only re-observe when the
   // header was replaced. Size changes go through ResizeObserver.
   const observe = () => {
-    const nextHeader = page.querySelector<HTMLElement>('.TabHeaderRowWrapper');
+    const nextHeader = page.querySelector<HTMLElement>(tabbedPageSelector('TabHeaderRowWrapper'));
     if (nextHeader === header) return;
     header = nextHeader;
     resize.disconnect();

@@ -1,9 +1,12 @@
-// Applies backend/main.lua's serve-time patches to the installed Steam client's
-// sp.js the way Millennium's loopback engine does (first `find` match, then each
-// transform replaced throughout that region), and checks the result.
+// Applies backend/main.lua's serve-time patches to the installed Steam client's UI code
+// (sp.js in older builds, hashed chunk~*.js files since December 2026) the way Millennium's
+// loopback engine does (first `find` match, then each transform replaced throughout that
+// region), and checks the result.
 // Set STEAM_PATH if Steam isn't in the default folder.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import vm from 'node:vm';
@@ -12,11 +15,29 @@ const require = createRequire(import.meta.url);
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
 
 const steam = process.env.STEAM_PATH ?? 'C:/Program Files (x86)/Steam';
-const spPath = join(steam, 'steamui/sp.js');
-if (!existsSync(spPath)) {
-  console.log(`Serve patch check skipped: no ${spPath}.`);
+const uiPath = join(steam, 'steamui');
+const uiFiles = existsSync(uiPath) ? readdirSync(uiPath).filter((name) => name.endsWith('.js')) : [];
+if (!uiFiles.length) {
+  console.log(`Serve patch check skipped: no Steam UI code in ${uiPath}.`);
   process.exit(0);
 }
+const original = new Map();
+const readUi = (name) => {
+  if (!original.has(name)) original.set(name, readFileSync(join(uiPath, name), 'utf8'));
+  return original.get(name);
+};
+// Chunk files are ES modules, sp.js is a classic script.
+const tmp = mkdtempSync(join(tmpdir(), 'sgdb-serve-'));
+process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
+const assertParses = (name, text, message) => {
+  if (!/^\s*(?:import|export)\b/m.test(text)) {
+    assert.doesNotThrow(() => new vm.Script(text, { filename: name }), message);
+    return;
+  }
+  const file = join(tmp, name.replace(/[^\w.-]/g, '_') + '.mjs');
+  writeFileSync(file, text);
+  assert.doesNotThrow(() => execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' }), message);
+};
 
 // Loads main.lua with stub modules and returns its patches table as JSON.
 const state = lauxlib.luaL_newstate();
@@ -53,20 +74,32 @@ const replacement = (text) => text
   .replaceAll('#{{self}}', "window.PLUGIN_LIST['steamgriddb']")
   .replace(/\$|\\(\d)/g, (match, digit) => digit ? `$${digit}` : '$$$$');
 
-let sp = readFileSync(spPath, 'utf8');
-for (const [file, find, transforms] of patches) {
-  assert.ok(new RegExp(file).test('https://steamloopback.host/sp.js'), `${file} must select sp.js`);
-  assert.equal([...sp.matchAll(new RegExp(find, 'g'))].length, 1, `find must match once: ${find}`);
-  const found = new RegExp(find).exec(sp);
+// Each patch's find must match exactly once across the files its `file` pattern selects.
+const patched = new Map();
+const locate = (file, find, read) => {
+  const names = uiFiles.filter((name) => new RegExp(file).test(name));
+  assert.ok(names.length, `${file} must select Steam's UI code`);
+  const hits = names.flatMap((name) => [...read(name).matchAll(new RegExp(find, 'g'))].map(() => name));
+  assert.equal(hits.length, 1, `find must match once: ${find}`);
+  return hits[0];
+};
+const applyPatch = (text, find, transforms) => {
+  const found = new RegExp(find).exec(text);
   let region = found[0];
   for (const [match, replace] of transforms) {
     const hits = [...region.matchAll(new RegExp(match, 'g'))].length;
     assert.equal(hits, 1, `transform must match once in its region: ${match}`);
     region = region.replace(new RegExp(match, 'g'), replacement(replace));
   }
-  sp = sp.slice(0, found.index) + region + sp.slice(found.index + found[0].length);
+  return text.slice(0, found.index) + region + text.slice(found.index + found[0].length);
+};
+const current = (name) => patched.get(name) ?? readUi(name);
+for (const [file, find, transforms] of patches) {
+  const name = locate(file, find, current);
+  patched.set(name, applyPatch(current(name), find, transforms));
 }
-assert.doesNotThrow(() => new vm.Script(sp, { filename: 'sp.js' }), 'Patched sp.js must still parse');
+for (const [name, text] of patched) assertParses(name, text, `Patched ${name} must still parse`);
+const sp = [...patched.values()].join('\n');
 
 const self = "(window.PLUGIN_LIST&&window.PLUGIN_LIST['steamgriddb'])";
 assert.match(sp, /&&this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\),(![\w$.]+\.BKioskModeLocked\(\))&&\(window\.PLUGIN_LIST&&window\.PLUGIN_LIST\['steamgriddb'\]\)\?\.libraryMenuItem\?\.\(\1\),/);
@@ -76,17 +109,31 @@ assert.match(sp, /\?\.popupCreated\?\.\(arguments\[0\],([\w$]+)\),\{popup:\1,ele
 // Millennium applies plugins' patches in name order, so Epic Games (k0d13/steam-epic-games)
 // wraps the Manage call before the menu patch runs. Its patch, as published:
 {
-  let other = readFileSync(spPath, 'utf8');
+  const [file, find, transforms] = patches.find(([, find]) => find.includes('BuildManageSubmenu'));
+  const name = locate(file, find, readUi);
+  let other = readUi(name);
   const epicFind = /this\.BuildManageSubmenu\([^)]*\)/.exec(other);
   const epicRegion = epicFind[0].replace(/this\.BuildManageSubmenu\(([\w$]+),([\w$]+),([\w$]+)\)/g,
     "(window.PLUGIN_LIST['epic-games']?.ManageSubmenu??(m=>m))(this.BuildManageSubmenu($1,$2,$3),$1)");
   other = other.slice(0, epicFind.index) + epicRegion + other.slice(epicFind.index + epicFind[0].length);
-  const [, find, [[match, replace]]] = patches.find(([, find]) => find.includes('BuildManageSubmenu'));
   assert.equal([...other.matchAll(new RegExp(find, 'g'))].length, 1, 'The menu patch must still match after Epic Games');
-  const found = new RegExp(find).exec(other);
-  other = other.slice(0, found.index) + found[0].replace(new RegExp(match, 'g'), replacement(replace)) + other.slice(found.index + found[0].length);
-  assert.doesNotThrow(() => new vm.Script(other, { filename: 'sp.js' }), 'sp.js with both menu patches must still parse');
+  other = applyPatch(other, find, transforms);
+  assertParses(name, other, `${name} with both menu patches must still parse`);
   assert.match(other, /\(m=>m\)\)\(this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\),\1\),(![\w$.]+\.BKioskModeLocked\(\))&&\(window\.PLUGIN_LIST&&window\.PLUGIN_LIST\['steamgriddb'\]\)\?\.libraryMenuItem\?\.\(\1\),/);
+}
+
+// Older and newer forms of the menu line, and the Epic-wrapped one, all get the item.
+{
+  const [, find, [[match, replace]]] = patches.find(([, find]) => find.includes('BuildManageSubmenu'));
+  for (const line of [
+    '!T.Ih.BKioskModeLocked()&&this.BuildManageSubmenu(a,b,c),',
+    '!XF.BKioskModeLocked()&&this.BuildManageSubmenu(e,o,t),',
+    "!XF.BKioskModeLocked()&&(window.PLUGIN_LIST['epic-games']?.ManageSubmenu??(m=>m))(this.BuildManageSubmenu(e,o,t),e),",
+  ]) {
+    assert.equal([...line.matchAll(new RegExp(find, 'g'))].length, 1, `menu find matches ${line}`);
+    assert.match(line.replace(new RegExp(match, 'g'), replacement(replace)), /\?\.libraryMenuItem\?\.\([aeo]\),$/, `menu item added to ${line}`);
+  }
+  for (const name of ['sp.js', 'chunk~5ad53110ba.js']) assert.ok(new RegExp(patches[0][0]).test(name), `file pattern selects ${name}`);
 }
 
 // The guard keeps CreatePopup working before Millennium defines PLUGIN_LIST.
@@ -127,4 +174,4 @@ const item = hooks.createLibraryMenuItem((appid) => opened.push(appid));
 assert.equal(item([{ appid: 1 }, { appid: 2 }]), null, 'No item for a multi-selection');
 item([{ appid: 620 }]).props.onSelected();
 assert.deepEqual(opened, [620]);
-console.log(`Serve patch checks passed: ${patches.length} patches apply once each to this Steam's sp.js, which still parses; guarded before the plugin loads; popout params, window setup and menu item.`);
+console.log(`Serve patch checks passed: ${patches.length} patches apply once each to this Steam's UI code (${[...patched.keys()].join(', ')}), which still parses; guarded before the plugin loads; popout params, window setup and menu item.`);

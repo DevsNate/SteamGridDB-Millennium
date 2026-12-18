@@ -82,7 +82,7 @@ export const PageWindowBoundary = ({ desktop = false, children }: { desktop?: bo
     <div ref={attach} className={desktop ? `sgdbDesktopPage ${bigPictureRootClasses}` : undefined} style={desktop ? undefined : { display: 'contents' }}>
       <style>{artworkToolbarStyles}</style>
       <style>{libraryPreviewStyles()}</style>
-      {desktop && <style>{desktopPageStyles}</style>}
+      {desktop && <style>{desktopPageStyles()}</style>}
       {desktop ? <DesktopNavigation><BigPicturePresentation>{children}</BigPicturePresentation></DesktopNavigation> : children}
     </div>
   );

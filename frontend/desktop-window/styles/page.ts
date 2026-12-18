@@ -1,4 +1,9 @@
-export const desktopPageStyles = `
+import { tabbedPageSelector } from '../steam-classes';
+
+export const desktopPageStyles = (
+  header = tabbedPageSelector('TabHeaderRowWrapper'),
+  contents = tabbedPageSelector('TabContentsScroll'),
+) => `
 @layer sgdb-presentation {
 html:has(.sgdbDesktopPage),
 body:has(.sgdbDesktopPage) {
@@ -46,7 +51,7 @@ body:has(.sgdbDesktopPage) .TitleBar .window-controls {
   overflow: hidden !important;
 }
 
-.sgdbDesktopPage #sgdb-wrap .TabHeaderRowWrapper {
+.sgdbDesktopPage #sgdb-wrap ${header} {
   box-sizing: border-box !important;
   width: 100% !important;
   z-index: 5 !important;
@@ -56,15 +61,17 @@ body:has(.sgdbDesktopPage) .TitleBar .window-controls {
   -webkit-app-region: drag !important;
 }
 
-.sgdbDesktopPage #sgdb-wrap .TabHeaderRowWrapper :is([role="tab"], button, a, input) {
+/* Tabs are matched by role, not by Steam's class names, so they always stay
+   clickable under the title bar's drag region. */
+.sgdbDesktopPage #sgdb-wrap :is([role="tab"], ${header} :is(button, a, input)) {
   -webkit-app-region: no-drag !important;
 }
 
-.sgdbDesktopPage #sgdb-wrap .TabHeaderRowWrapper::before {
+.sgdbDesktopPage #sgdb-wrap ${header}::before {
   background: transparent !important;
 }
 
-.sgdbDesktopPage #sgdb-wrap .TabContentsScroll {
+.sgdbDesktopPage #sgdb-wrap ${contents} {
   box-sizing: border-box !important;
   margin-top: 0 !important;
   top: 0 !important;

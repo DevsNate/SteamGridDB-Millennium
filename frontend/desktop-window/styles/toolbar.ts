@@ -115,7 +115,9 @@ export const artworkToolbarStyles = `
   border-radius: 50% !important;
 }
 
-#sgdb-wrap .size-slider [role="slider"] > .SliderControl + div > div > div:not(.TickActive) {
+/* Unfilled notches only: Steam marks a filled one with a second class (once
+   TickActive, now a hashed name), so match ticks that have just one. */
+#sgdb-wrap .size-slider [role="slider"] > .SliderControl + div > div > div:not([class*=" "]) {
   background-color: #44474d !important;
 }
 }

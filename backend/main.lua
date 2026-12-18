@@ -31,7 +31,7 @@ local fs = require("fs")
 local json = require("json")
 
 local SGDB_API_BASE = "https://www.steamgriddb.com/api/v2"
-local USER_AGENT = "steamgriddb-millennium/1.2"
+local USER_AGENT = "steamgriddb-millennium/1.2.1"
 -- Millennium v3.3.1 cancels child RPC calls after 30 seconds. Leave enough
 -- headroom for response parsing, image conversion, and filesystem work.
 local RPC_NETWORK_TIMEOUT_SECONDS = 20
@@ -1126,17 +1126,21 @@ end
 -- frontend hasn't loaded yet (Big Picture can open before it does).
 local SELF = [[(window.PLUGIN_LIST&&#{{self}})]]
 
+-- Steam's main UI code: sp.js until December 2026, then split into hashed chunk files.
+local STEAM_UI_JS = [[sp\.js|chunk~[0-9a-f]+\.js]]
+
 local patches = {
     -- "Change Artwork..." after Manage in the library context menu, under the
-    -- same kiosk-mode gate, on every render of the menu. Millennium applies plugins'
+    -- same kiosk-mode gate, on every render of the menu. The gate is `!a.b.BKioskModeLocked()`
+    -- in older builds and `!a.BKioskModeLocked()` in newer ones. Millennium applies plugins'
     -- patches in name order, and a plugin before ours may already have wrapped the call,
     -- e.g. Epic Games: `(f)(this.BuildManageSubmenu(a,b,c),a)`. Both forms match.
     {
-        file = [[sp\.js]],
-        find = [[![\w$]+\.[\w$]+\.BKioskModeLocked\(\)&&[^,;]*?this\.BuildManageSubmenu\([\w$]+,[\w$]+,[\w$]+\)(?:,[\w$]+\))?,]],
+        file = STEAM_UI_JS,
+        find = [[![\w$]+(?:\.[\w$]+)*\.BKioskModeLocked\(\)&&[^,;]*?this\.BuildManageSubmenu\([\w$]+,[\w$]+,[\w$]+\)(?:,[\w$]+\))?,]],
         transforms = {
             {
-                match = [[(![\w$]+\.[\w$]+\.BKioskModeLocked\(\))&&([^,;]*?this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\)(?:,[\w$]+\))?),]],
+                match = [[(![\w$]+(?:\.[\w$]+)*\.BKioskModeLocked\(\))&&([^,;]*?this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\)(?:,[\w$]+\))?),]],
                 replace = [[\1&&\2,\1&&]] .. SELF .. [[?.libraryMenuItem?.(\3),]],
             },
         },
@@ -1145,7 +1149,7 @@ local patches = {
     -- reaches the plugin before Steam renders into it (Big Picture library CSS,
     -- popout size tracking).
     {
-        file = [[sp\.js]],
+        file = STEAM_UI_JS,
         find = [[static CreatePopup\([\w$]+,[\w$]+\)\{[\s\S]*?,\{popup:[\w$]+,element:]],
         transforms = {
             {

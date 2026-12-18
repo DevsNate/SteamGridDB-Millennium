@@ -107,7 +107,8 @@
   }
   > .gpfocus { background: #3d4450 !important; }
   // Steam centers the label's column but lets the toggle's stretch, which leaves the toggle at the top of the row.
-  .FieldRightColumn { align-self: center; }
+  // The toggle's column is the row's last child (Steam's class names for it are hashed now).
+  > * > :last-child:not(:first-child) { align-self: center; }
 }
 .sgdb-collection-apply {
   display: flex;

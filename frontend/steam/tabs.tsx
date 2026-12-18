@@ -20,6 +20,8 @@ export type NativeTabsProps = {
 };
 
 const REACT_MEMO = Symbol.for('react.memo');
+// `function X(e){let{activeTab:t,autoFocusContents:n,...,tabs:i,...,onShowTab:o,...}=e`
+const TABS_PROPS = /^function[\s\w$]*\([\w$]+\)\{let\{activeTab:[\w$]+,autoFocusContents:[\w$]+,[^}]*\btabs:[\w$]+,[^}]*\bonShowTab:[\w$]+/;
 
 const sourceOf = (value: any): string => {
   const fn = value?.type?.render ?? value?.type ?? value;
@@ -48,11 +50,11 @@ const findSteamTabs = (): ComponentType<NativeTabsProps> | null => {
 
   const exports = Object.values(module ?? {});
   const memoExports = exports.filter((value: any) => value?.$$typeof === REACT_MEMO);
+  // Since Steam's December 2026 build, Millennium returns a whole code chunk as one module
+  // (thousands of exports), so match the Tabs component by the props it destructures first,
+  // not by any mention of them: Steam Input's icon picker also mentions autoFocusContents.
   const found = (memoExports.length === 1 ? memoExports[0] : undefined)
-    ?? exports.find((value) => {
-      const source = sourceOf(value);
-      return source.includes('autoFocusContents') || (source.includes('tabs:') && source.includes('BIsFeatureBlocked'));
-    });
+    ?? exports.find((value) => TABS_PROPS.test(sourceOf(value)));
 
   if (found) return found as ComponentType<NativeTabsProps>;
   console.warn('[SteamGridDB] Steam\'s native Tabs were not found; using the fallback tab bar', {
