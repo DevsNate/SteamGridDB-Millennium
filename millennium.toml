@@ -1,7 +1,7 @@
 [plugin]
 id = "steamgriddb"
 name = "SteamGridDB"
-version = "1.2.1"
+version = "1.3"
 author = "DevsNate"
 description = "Browse and apply SteamGridDB artwork, or restyle your whole library with a SteamGridDB collection, in Big Picture and on the Steam desktop."
 
