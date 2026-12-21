@@ -31,7 +31,7 @@ local fs = require("fs")
 local json = require("json")
 
 local SGDB_API_BASE = "https://www.steamgriddb.com/api/v2"
-local USER_AGENT = "steamgriddb-millennium/1.3.1"
+local USER_AGENT = "steamgriddb-millennium/1.4"
 -- Millennium v3.3.1 cancels child RPC calls after 30 seconds. Leave enough
 -- headroom for response parsing, image conversion, and filesystem work.
 local RPC_NETWORK_TIMEOUT_SECONDS = 20
