@@ -14,7 +14,7 @@ upstream SCSS in `frontend/generated/`.
 | Command | What it does |
 |---|---|
 | `pnpm dev` | Rebuilds on change |
-| `pnpm check` | Runs every check in `scripts/checks/`; build first. The serve-patch check uses the installed Steam client (set `STEAM_PATH` if it isn't in the default folder) and skips without one |
+| `pnpm check` | Runs TypeScript, verifies generated CSS and runs all checks in `scripts/checks/`. Build first. The serve-patch check uses the installed Steam client (set `STEAM_PATH` if it isn't in the default folder) and skips without one |
 | `pnpm styles` | Recompiles `src/styles/` after changing it; `pnpm check` fails while the CSS is out of date |
 | `pnpm vendor` | Regenerates `frontend/vendor/` after a dependency or icon change |
 

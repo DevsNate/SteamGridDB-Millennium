@@ -6,7 +6,7 @@ import ts from 'typescript';
 function load(path, imports = {}, globals = {}) {
   const module = { exports: {} };
   const source = ts.transpileModule(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   vm.runInNewContext(source, {
     exports: module.exports,
@@ -70,6 +70,12 @@ assert.equal(rejections, 0, 'Other failures leave the setup view alone');
 response = { success: false, key_rejected: true, errors: ['rejected'] };
 assert.equal((await shim.fetchNoCors('https://www.steamgriddb.com/api/v2/grids/steam/367520')).ok, false);
 assert.equal(rejections, 1, 'A rejected Key tells the artwork page');
+for (const status of [404, 429, 503]) {
+  response = { success: false, http_status: status, retry_after: '10', errors: ['test'] };
+  const failed = await shim.fetchNoCors('https://www.steamgriddb.com/api/v2/grids/steam/1');
+  assert.equal(failed.status, status);
+  assert.equal((await failed.json()).retry_after, '10');
+}
 response = false;
 assert.equal((await shim.fetchNoCors('https://www.steamgriddb.com/api/v2/search/autocomplete/none')).status, 502);
 await assert.rejects(shim.fetchNoCors('https://example.com/api/v2/grids/steam/367520'), /only supports/);
@@ -79,7 +85,42 @@ const htmlReply = await shim.fetchNoCors('https://www.steamgriddb.com/api/v2/gri
 assert.equal(htmlReply.ok, false);
 assert.match((await htmlReply.json()).errors[0], /unexpected response/);
 assert.throws(() => responses.parseResponse(response), /unexpected response/);
-// upstream's apiRequest settles when the backend call itself fails.
-const useSgdb = readFileSync(new URL('../../src/hooks/useSGDB.tsx', import.meta.url), 'utf8');
-assert.match(useSgdb, /\}\)\.catch\(reject\)\.finally\(/, 'apiRequest rejects on a failed backend call');
+// Exercise the Decky hook through the real Millennium adapter. A rejected
+// response must reach the caller even when the API omits its errors array.
+const defaults = { grid_p: { default: [] } };
+const { SGDBProvider } = load('src/hooks/useSGDB.tsx', {
+  react: {
+    createContext: () => ({ Provider: 'provider' }), useCallback: fn => fn,
+    useEffect() {}, useMemo: create => create(), useState: initial => [initial, () => {}],
+  },
+  'react/jsx-runtime': { jsx: (_, props) => props },
+  '@decky/api': shim,
+  '../../frontend/shims/decky-env': { process: { env: {} } },
+  '../../frontend/services/backend': api,
+  '../constants': { STYLES: defaults, MIMES: defaults, DIMENSIONS: defaults },
+  '../utils/log': { default() {} },
+  '../components/Icons/MenuIcon': {}, '../utils/getAppOverview': {}, '../utils/getAppDetails': {},
+  '../utils/showRestartConfirm': {}, '../utils/getCurrentSteamUserId': {}, '../utils/getCustomLogoPosition': {},
+}, { window: {}, URLSearchParams, DOMException });
+const { searchAssets } = SGDBProvider({}).value;
+const search = signal => searchAssets('grid_p', { signal });
+response = { success: false };
+await assert.rejects(search(), /request failed/);
+response = { success: false, http_status: 404 };
+await assert.rejects(search(), { status: 404 });
+response = { success: false, http_status: 429, retry_after: '10' };
+await assert.rejects(search(), { status: 429, retryAfter: '10' });
+response = { success: true, data: {} };
+await assert.rejects(search(), /invalid artwork/);
+response = Promise.reject(Error('timeout'));
+await assert.rejects(search(), /timeout/);
+const abort = new AbortController();
+let finish;
+response = new Promise(resolve => { finish = resolve; });
+const pending = search(abort.signal);
+abort.abort();
+await assert.rejects(pending, { name: 'AbortError' });
+finish({ success: true, data: [] });
+response = { success: true, data: [{ id: 2 }] };
+assert.equal((await search())[0].id, 2);
 console.log('SGDB response checks passed: native objects, JSON text, empty arrays/null, errors, rejected Key, collections and Decky fetch contract.');

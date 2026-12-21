@@ -82,6 +82,29 @@ export const currentSteamId = (): string => {
   return typeof steamId === 'string' && /^\d+$/.test(steamId) ? steamId : '';
 };
 
+export function requireAccount(expected = currentSteamId()): string {
+  if (!expected || expected === '0' || currentSteamId() !== expected) throw Error('Your Steam account changed. Open the game again.');
+  return expected;
+}
+
+// Protect the current grid file across Steam's asynchronous clear and set calls.
+export async function replaceArtwork(appid: number, slot: number, account: string, clear: () => Promise<void>, set: () => Promise<unknown>) {
+  const token = await backend.begin_artwork_update(appid, slot, requireAccount(account));
+  if (!token) throw Error('Could not protect the current artwork. Try again after other edits finish.');
+  let written = false;
+  try {
+    requireAccount(account);
+    await clear();
+    requireAccount(account);
+    if (await set() === false) throw Error('Steam rejected the artwork.');
+    written = true;
+  } finally {
+    const finished = await backend.finish_artwork_update(token, written).catch(() => false);
+    if (!finished && !written) throw Error('Artwork update interrupted. Check the grid folder for a recovery copy.');
+  }
+  requireAccount(account);
+}
+
 const COLLECTION_ASSET_TYPE: Record<SGDBAssetType, 'grid' | 'hero' | 'logo' | 'icon'> = {
   grid_p: 'grid',
   grid_l: 'grid',

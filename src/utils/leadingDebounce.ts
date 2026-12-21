@@ -14,10 +14,15 @@ const leadingDebounce = <Args extends unknown[]>(fn: (...args: Args) => unknown,
     fn(...args);
   };
 
-  return (...args: Args) => {
+  const dispatch = (...args: Args) => {
     if (timer) pending = args;
     else run(args);
   };
+  return Object.assign(dispatch, { cancel() {
+    if (timer) clearTimeout(timer);
+    pending = undefined;
+    timer = undefined;
+  } });
 };
 
 export default leadingDebounce;

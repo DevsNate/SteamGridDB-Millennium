@@ -1,7 +1,7 @@
 import { routerHook, toaster as clientToaster } from 'millennium';
 import { decodeResponse } from '../../services/sgdb-response';
 import {
-  currentSteamId,
+  requireAccount,
   downloadAssetBase64,
   loadLocalAssetBase64,
   resetSteamIcon,
@@ -36,6 +36,7 @@ async function dispatchCall(name: string, args: unknown[]): Promise<unknown> {
       return await writeSetting(stringArgument(name, args[0]), args[1]);
     case 'set_steam_icon_from_url':
     case 'set_steam_icon_from_path': {
+      const account = requireAccount();
       const appid = appIdArgument(name, args[0]);
       const location = stringArgument(name, args[1]);
       const asset = name === 'set_steam_icon_from_url'
@@ -47,22 +48,26 @@ async function dispatchCall(name: string, args: unknown[]): Promise<unknown> {
         ico: images.ico,
         jpg: images.jpg,
         png: images.png,
-        steam_id: currentSteamId(),
+        steam_id: requireAccount(account),
       });
       if (!result.success) throw new Error(result.error || 'The Steam icon could not be saved.');
+      requireAccount(account);
       refreshSteamIcon(appid);
       return true;
     }
     case 'reset_steam_icon': {
+      const account = requireAccount();
       const appid = appIdArgument(name, args[0]);
-      const result = await resetSteamIcon({ appid, steam_id: currentSteamId() });
+      const result = await resetSteamIcon({ appid, steam_id: requireAccount(account) });
       if (!result.success) throw new Error(result.error || 'The Steam icon could not be reset.');
+      requireAccount(account);
       refreshSteamIcon(appid);
       return true;
     }
     case 'set_shortcut_icon':
     case 'set_shortcut_icon_from_url':
     case 'set_shortcut_icon_from_path': {
+      const account = requireAccount();
       const appid = appIdArgument(name, args[0]);
       if (appid < 0x80000000) throw new Error(`${name} requires a shortcut app ID.`);
       if (typeof SteamClient?.Apps?.SetShortcutIcon !== 'function') {
@@ -76,14 +81,16 @@ async function dispatchCall(name: string, args: unknown[]): Promise<unknown> {
           ? await downloadAssetBase64(location)
           : await loadLocalAssetBase64(location);
         const images = await renderIconImages(asset.base64);
-        const result = await saveShortcutIcon({ appid, png: images.png, steam_id: currentSteamId() });
+        const result = await saveShortcutIcon({ appid, png: images.png, steam_id: requireAccount(account) });
         if (!result.success || !result.path) throw new Error(result.error || 'The shortcut icon could not be saved.');
         path = result.path;
         png = images.png;
       }
+      requireAccount(account);
       await SteamClient.Apps.SetShortcutIcon(appid, path);
       // Steam on Windows reads shortcut icons only at startup, so show the new
       // one in the library now; upstream then skips its restart prompt.
+      requireAccount(account);
       refreshShortcutIcon(appid, png);
       return 'icon_is_same_path';
     }
@@ -119,7 +126,7 @@ export async function fetchNoCors(url: string, init: RequestInit = {}): Promise<
   init.signal?.throwIfAborted();
   const reply = await sgdbRequest({ path: target.pathname.slice('/api/v2'.length) + target.search });
   init.signal?.throwIfAborted();
-  let result: { success: boolean; errors?: string[] };
+  let result: { success: boolean; errors?: string[]; http_status?: number; retry_after?: string };
   try {
     result = decodeResponse<unknown>(reply);
   } catch (error) {
@@ -131,7 +138,7 @@ export async function fetchNoCors(url: string, init: RequestInit = {}): Promise<
   const ok = result.success === true;
   return {
     ok,
-    status: ok ? 200 : reply ? 400 : 502,
+    status: ok ? 200 : result.http_status ?? (reply ? 400 : 502),
     // Maps Response.json() to the unchanged backend response envelope.
     async json() { return result; },
     // Maps Response.text() to the unchanged backend response text.

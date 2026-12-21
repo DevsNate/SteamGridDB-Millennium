@@ -515,6 +515,7 @@ async function writeRow(row: Row, artwork: CollectionArtwork, account: string): 
   const app = libraryApp(row.appid!, true);
   if (!app) throw Error('This game is no longer available in your local library.');
   await artworkWriter(app.appid, app).changeAssetFromUrl(artwork.url, artwork.type);
+  if (currentSteamId() !== account) throw Error('Your Steam account changed.');
   await rememberArtwork(app.appid, artwork.type, artwork.id, true);
 }
 

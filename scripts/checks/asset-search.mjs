@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const load = (path, context) => {
   const source = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const module = { exports: {} };
   vm.runInNewContext(source, { module, exports: module.exports, JSON, Date, ...context });
@@ -16,6 +16,7 @@ const load = (path, context) => {
 // leadingDebounce: first call now, later calls in the window collapse into one with the latest arguments.
 const timers = [];
 const { default: leadingDebounce } = load('../../src/utils/leadingDebounce.ts', {
+  clearTimeout: () => {},
   setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; },
 });
 const calls = [];
@@ -33,3 +34,53 @@ search('fourth');
 assert.deepEqual(calls.at(-1), ['fourth'], 'After a quiet window the next call runs at once');
 
 console.log('Asset search checks passed: immediate first search and collapsed repeats.');
+
+// Exercise the real provider with controlled responses, not just its debounce.
+const effects = [];
+const react = {
+  useState: initial => [initial, () => {}], useRef: current => ({current}),
+  useMemo: create => create(), useCallback: fn => fn, useEffect: fn => effects.push(fn),
+  createContext: () => ({Provider: 'provider'}),
+};
+let reply;
+let picked = 0;
+const signals = [];
+const db = {
+  appOverview: { display_name: 'fixture', BIsModOrShortcut: () => false },
+  searchAssets: async (_, {signal}) => { signals.push(signal); return reply; },
+};
+const imports = {
+  react, 'react/jsx-runtime': { jsx: (_, props) => props },
+  '@decky/ui': { showModal: () => picked++ }, '@decky/api': { toaster: { toast() {} } },
+  './useSettings': { default: () => ({ set: () => assert.fail('failure changed settings') }) },
+  './useSGDB': { useSGDB: () => db }, '../utils/leadingDebounce': {default: leadingDebounce},
+};
+const provider = load('../../src/hooks/useAssetSearch.tsx', {
+  require: key => imports[key] ?? {default: () => false}, AbortController,
+}).AssetSearchContext;
+const first = provider({}).value;
+const second = provider({}).value;
+let finished = 0;
+const run = context => context.searchAndSetAssets('grid_p', 0, null, () => finished++);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+reply = [];
+run(first);
+run(second);
+assert.equal(signals.length, 2);
+assert.equal(signals[0].aborted, false, 'independent windows');
+await settle();
+assert.equal(finished, 2);
+while (timers.length) timers.shift().callback();
+reply = Promise.reject(Object.assign(Error('Missing'), {status:404}));
+run(first);
+await settle();
+assert.equal(picked, 1);
+assert.equal(finished, 3, 'a failed request ends loading');
+timers.shift().callback();
+reply = [];
+run(first);
+run(first);
+assert.ok(signals.at(-1).aborted);
+timers.shift().callback();
+await settle();
+assert.equal(finished, 4, 'only latest search completes');

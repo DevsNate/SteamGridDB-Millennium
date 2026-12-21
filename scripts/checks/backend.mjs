@@ -36,7 +36,7 @@ write_fails = false
 requests = {}
 response_status = 200
 package.preload.http = function() return {
-  get=function(url, options) requests[#requests+1]={url=url,options=options}; return {status=response_status,body=response_body or '{"success":true,"data":[]}' } end,
+  get=function(url, options) requests[#requests+1]={url=url,options=options}; return {status=response_status,headers=response_headers,body=response_body or '{"success":true,"data":[]}' } end,
   post=function(url, data, options) requests[#requests+1]={url=url,data=data,options=options}; return {status=response_status,body='public-body'} end,
   request=function(url, options) requests[#requests+1]={url=url,options=options}; return {status=response_status,body=response_empty and '' or '{"success":true,"data":null}' } end
 } end
@@ -45,12 +45,17 @@ package.preload.millennium = function() return {steam_path=function() return '/s
 package.preload.fs = function() return {join=function(...) return table.concat({...},'/') end,is_directory=function() return true end,exists=function() return grid_exists~=false end,list=function(path) scan_path=path; if scan_failed then return nil,'access denied' end; if grid_exists==false then if path:sub(-5)=='/grid' then return nil,'missing' end; return {} end; return scan_entries or {} end,stem=function(name) return name:match('^(.*)%.') or name end,file_size=function(path) return files[path] and #files[path] or 0 end,remove=function(path) files[path]=nil; return true end} end
 package.preload.json = function() return {encode=function(value) return value end,decode=function(value) if value=='[10,20]' then return {10,20} elseif value=='[0]' then return {0} elseif value=='{"1":[2,[3]]}' then return {} elseif value=='not json' then error('bad json') end; return value end} end
 package.preload.utils = function() return {
+  hash=function(value) return string.byte(value,1) end,
   read_file=function(path) return files[path] end,
   write_file=function(path,value) if write_fails then return false end; files[path]=value; return true end,
   uuid=function() uuid_count=(uuid_count or 0)+1; return 'id-'..uuid_count end,
   getenv=function(name) return name=='TEMP' and '/tmp' or nil end,
   base64_encode=function(value) return value end
 } end
+local fs=require('fs')
+fs.filename=function(path) return path:match('[^/]+$') end
+fs.copy=function(a,b) if write_fails then return nil end; files[b]=files[a]; return true end
+fs.rename=function(a,b) if write_fails then return nil end; files[b]=files[a]; files[a]=nil; return true end
 plugin = (function() ${luaSource} end)()
 plugin.on_load()
 assert(not get_api_key_status().configured)
@@ -80,7 +85,14 @@ assert(add_asset_to_collection(1,'logo:2').errors[1]==rejected)
 response_empty=false
 assert(get_api_key_status().configured)
 response_status=403
-assert(type(sgdb_request('/search/autocomplete/test'))=='string')
+assert(sgdb_request('/search/autocomplete/test').http_status==403)
+response_status=404
+assert(sgdb_request('/grids/steam/10?page=0').http_status==404)
+response_status=429
+response_headers={['Retry-After']='12'}
+local limited=sgdb_request('/grids/steam/10?page=0')
+assert(limited.http_status==429 and limited.retry_after=='12')
+response_headers=nil
 -- An HTML error page becomes the API's failure envelope, so the frontend never parses HTML.
 response_status=502
 response_body='<!doctype html><title>502 Bad Gateway</title>'
@@ -182,6 +194,21 @@ assert(get_applied_artwork(10,'grid_p',steam_id)==77)
 local scan=get_custom_artwork('[10,20]',steam_id)
 assert(scan.applied['10'].grid_p.id==77 and scan.applied['10'].grid_p.collection==false,'The scan reports it, as a one-off pick')
 assert(remember_artwork(10,'grid_p',77,steam_id,true))
+files['/grid/10p.png']='abcde'
+assert(get_custom_artwork('[10,20]',steam_id).applied['10']==nil,'Same-size replacement must stay protected')
+files['/grid/10p.png']='12345'
+local original_exists=fs.exists
+fs.exists=function(path) return path~='/grid/10p.png' or files[path]~=nil end
+local token=begin_artwork_update(10,0,steam_id)
+assert(token~='' and begin_artwork_update(10,0,steam_id)=='','Only one pending writer per slot')
+files['/grid/10p.png']=nil
+assert(finish_artwork_update(token,false) and files['/grid/10p.png']=='12345','A rejected write restores the previous file')
+assert(not finish_artwork_update(token,true))
+write_fails=true
+assert(begin_artwork_update(10,0,steam_id)=='','Never clear after a failed backup')
+write_fails=false
+assert(begin_artwork_update(10,0,'')=='','No fallback to most recent login')
+fs.exists=original_exists
 assert(get_custom_artwork('[10,20]',steam_id).applied['10'].grid_p.collection==true,'Or as coming from a collection')
 assert(remember_artwork(10,'grid_p',77,steam_id))
 files['/grid/10p.png']='1234567'

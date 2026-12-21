@@ -31,7 +31,7 @@ local fs = require("fs")
 local json = require("json")
 
 local SGDB_API_BASE = "https://www.steamgriddb.com/api/v2"
-local USER_AGENT = "steamgriddb-millennium/1.3"
+local USER_AGENT = "steamgriddb-millennium/1.3.1"
 -- Millennium v3.3.1 cancels child RPC calls after 30 seconds. Leave enough
 -- headroom for response parsing, image conversion, and filesystem work.
 local RPC_NETWORK_TIMEOUT_SECONDS = 20
@@ -240,7 +240,7 @@ end
 local function api_key_rejected()
     return json.encode({
         success = false,
-        key_rejected = true,
+        key_rejected = true, http_status = 401,
         errors = { "SteamGridDB rejected your API Key. Check it in the plugin settings." },
     })
 end
@@ -277,6 +277,26 @@ function sgdb_request(path)
         return api_key_rejected()
     end
 
+    -- Keep normal Decky responses intact. Millennium also gives us the status
+    -- and headers, which are needed for missing games and rate limits.
+    if res.status >= 400 then
+        local retry
+        for key, value in pairs(res.headers or {}) do
+            if string.lower(key) == "retry-after" then retry = tostring(value) end
+        end
+        local ok, data = pcall(json.decode, res.body or "")
+        local errors = ok and type(data) == "table" and data.errors
+        local message = "SteamGridDB returned an unexpected response (HTTP " .. res.status .. ")."
+        if res.status == 429 then
+            message = "SteamGridDB rate limit reached. Try again later."
+            if retry and retry:match("^%d+$") then
+                message = "SteamGridDB rate limit reached. Retry in " .. retry .. " seconds."
+            end
+        elseif type(errors) == "table" and type(errors[1]) == "string" then
+            message = errors[1]
+        end
+        return json.encode({success = false, http_status = res.status, retry_after = retry, errors = {message}})
+    end
     return unexpected_body(res) or res.body
 end
 
@@ -726,29 +746,6 @@ local function ensure_grid_dir(userdata_dir, account_id)
     return grid_dir, account_id
 end
 
--- Last resort when the frontend cannot report the signed-in user.
-local function grid_dir_from_login_users()
-    local steam_path = millennium.steam_path()
-    local login_users_path = fs.join(steam_path, "config", "loginusers.vdf")
-    local login_users, read_err = utils.read_file(login_users_path)
-    if not login_users or login_users == "" then
-        logger:error("Could not read Steam loginusers.vdf: " .. tostring(read_err))
-        return nil
-    end
-
-    for steam_id, user_block in string.gmatch(login_users, '"(%d+)"%s*(%b{})') do
-        local account_id = steam_account_id_from_steam_id64(steam_id)
-        local userdata_dir = account_id and fs.join(steam_path, "userdata", account_id) or nil
-        if userdata_dir and fs.is_directory(userdata_dir) and string.match(user_block, '"MostRecent"%s*"1"') then
-            logger:warn("Signed-in Steam user was not reported; using the MostRecent account from loginusers.vdf")
-            return ensure_grid_dir(userdata_dir, account_id)
-        end
-    end
-
-    logger:error("Could not identify the signed-in Steam account")
-    return nil
-end
-
 -- Resolves config\grid for the signed-in account. steam_id is the SteamID64
 -- the frontend reads from the running client.
 local function resolve_active_grid_dir(steam_id)
@@ -760,7 +757,8 @@ local function resolve_active_grid_dir(steam_id)
         end
         logger:warn("No userdata folder for the signed-in Steam account " .. account_id)
     end
-    return grid_dir_from_login_users()
+    -- A missing account is never permission to write to the last login.
+    return nil
 end
 
 -- Which artwork types each app already has a custom file for in the grid
@@ -794,12 +792,71 @@ local function save_applied_artwork()
     return ensure_data_dir() and utils.write_file(APPLIED_ARTWORK_FILE, json.encode(applied_artwork)) and true or false
 end
 
-local function files_size(paths)
-    local size = 0
-    for _, path in ipairs(paths) do
-        size = size + (tonumber(fs.file_size(path)) or 0)
+-- Multiple files for one slot are ambiguous. Leave them protected.
+local function artwork_signature(paths)
+    if #paths ~= 1 then return nil end
+    local path = paths[1]
+    local size = tonumber(fs.file_size(path))
+    if not size or size <= 0 or size > MAX_ARTWORK_BYTES then return nil end
+    local bytes = utils.read_file(path)
+    if not bytes or #bytes ~= size then return nil end
+    -- Millennium's utils.hash reads a C string, so encode binary NULs first.
+    return fs.filename(path) .. ":" .. size .. ":" .. string.format("%.0f", utils.hash(utils.base64_encode(bytes)))
+end
+
+-- Keep an existing file recoverable until Steam accepts the replacement.
+-- The frontend can finish only a token issued here, never a caller-supplied path.
+local pending_writes = {}
+local SLOT_TYPES = { [0]="grid_p", [1]="hero", [2]="logo", [3]="grid_l" }
+
+---@ffi
+---@param appid number
+---@param slot number
+---@param steam_id string
+---@return string
+function begin_artwork_update(appid, slot, steam_id)
+    local safe = validate_appid(appid)
+    local kind = SLOT_TYPES[slot]
+    if not safe or not kind then return "" end
+    local dir = resolve_active_grid_dir(steam_id)
+    if not dir then return "" end
+    local entries = fs.list(dir)
+    if not entries then return "" end
+    local stem = string.format(CUSTOM_ARTWORK_STEMS[kind], safe)
+    local path
+    for _, item in ipairs(entries) do
+        if item.is_file and fs.stem(item.name) == stem and CUSTOM_ARTWORK_EXTENSIONS[(item.name:match("%.(%w+)$") or ""):lower()] then
+            if path then return "" end
+            path = item.path
+        end
     end
-    return size
+    local key = fs.join(dir, stem)
+    for _, active in pairs(pending_writes) do
+        if active.key == key then return "" end
+    end
+    local token = utils.uuid()
+    local backup = path and (path .. "." .. token .. ".bak")
+    if path and not fs.copy(path, backup) then return "" end
+    pending_writes[token] = { key = key, path = path, backup = backup }
+    return token
+end
+
+---@ffi
+---@param token string
+---@param success boolean
+---@return boolean
+function finish_artwork_update(token, success)
+    local write = pending_writes[token]
+    if not write then return false end
+    pending_writes[token] = nil
+    if not write.backup then return true end
+    if success then return fs.remove(write.backup) and true or false end
+    -- Do not overwrite another edit. Retain the backup if a file appeared.
+    if fs.exists(write.path) or not fs.rename(write.backup, write.path) then
+        logger:warn("Previous artwork retained at " .. write.backup)
+        return false
+    end
+    return true
 end
 
 ---@ffi
@@ -860,7 +917,7 @@ function get_custom_artwork(appids, steam_id)
                 if paths then
                     table.insert(types, asset_type)
                     local record = records[account_id .. ":" .. appid .. ":" .. asset_type]
-                    if record and record.size == files_size(paths) then
+                    if type(record) == "table" and record.signature and record.signature == artwork_signature(paths) then
                         known[asset_type] = { id = record.id, collection = record.collection == true }
                     end
                 end
@@ -891,7 +948,7 @@ local function applied_artwork_file(appid, asset_type, steam_id)
             table.insert(paths, entry.path)
         end
     end
-    return account_id .. ":" .. safe_appid .. ":" .. asset_type, files_size(paths)
+    return account_id .. ":" .. safe_appid .. ":" .. asset_type, artwork_signature(paths)
 end
 
 -- Artwork from a collection can be replaced by that collection's next apply.
@@ -904,10 +961,10 @@ end
 ---@param from_collection boolean
 ---@return boolean
 function remember_artwork(appid, asset_type, artwork_id, steam_id, from_collection)
-    local key, size = applied_artwork_file(appid, asset_type, steam_id)
+    local key, signature = applied_artwork_file(appid, asset_type, steam_id)
     local id = validate_collection_id(artwork_id)
-    if not key or not id or size == 0 then return false end
-    read_applied_artwork()[key] = { id = id, size = size, collection = from_collection == true or nil }
+    if not key or not id or not signature then return false end
+    read_applied_artwork()[key] = { id = id, signature = signature, collection = from_collection == true or nil }
     return save_applied_artwork()
 end
 
@@ -929,14 +986,14 @@ end
 ---@param steam_id string
 ---@return number 0 if the game doesn't show artwork we know
 function get_applied_artwork(appid, asset_type, steam_id)
-    local key, size = applied_artwork_file(appid, asset_type, steam_id)
+    local key, signature = applied_artwork_file(appid, asset_type, steam_id)
     local entry = key and read_applied_artwork()[key]
-    return entry and entry.size == size and entry.id or 0
+    return signature and type(entry) == "table" and entry.signature == signature and entry.id or 0
 end
 
-local function remove_files_with_stem(dir, stem)
+local function remove_files_with_stem(dir, stem, keep)
     for _, entry in ipairs(fs.list(dir) or {}) do
-        if entry.is_file and fs.stem(entry.name) == stem then
+        if entry.is_file and fs.stem(entry.name) == stem and entry.name ~= keep then
             local _, remove_err = fs.remove(entry.path)
             if remove_err then
                 return false, remove_err
@@ -944,6 +1001,13 @@ local function remove_files_with_stem(dir, stem)
         end
     end
     return true
+end
+
+local function write_icon(path, bytes)
+    local temp = path .. "." .. utils.uuid() .. ".tmp"
+    if utils.write_file(temp, bytes) and fs.file_size(temp) == #bytes and fs.rename(temp, path) then return true end
+    fs.remove(temp)
+    return false
 end
 
 -- Icons ------------------------------------------------------------------
@@ -1013,24 +1077,22 @@ function set_steam_icon(appid, ico, jpg, png, steam_id)
     local cache_dir = steam_library_cache()
     local app_cache_dir = fs.join(cache_dir, safe_appid)
 
-    local removed, remove_err = remove_files_with_stem(grid_dir, base_name)
-    if not removed then
-        return { success = false, error = "Could not replace the existing icon: " .. tostring(remove_err) }
-    end
-    if not utils.write_file(fs.join(grid_dir, base_name .. ".png"), bytes.png) then
+    local name = base_name .. ".png"
+    if not write_icon(fs.join(grid_dir, name), bytes.png) then
         return { success = false, error = "Could not write the icon to the grid folder." }
     end
+    remove_files_with_stem(grid_dir, base_name, name)
     written = written + 1
 
     if fs.is_directory(cache_dir) then
-        remove_files_with_stem(cache_dir, base_name)
-        if utils.write_file(fs.join(cache_dir, base_name .. ".png"), bytes.png) then
+        if write_icon(fs.join(cache_dir, name), bytes.png) then
+            remove_files_with_stem(cache_dir, base_name, name)
             written = written + 1
         end
     end
 
     for _, file in ipairs(cached_icon_files(app_cache_dir)) do
-        if utils.write_file(file.path, bytes[file.extension]) then
+        if write_icon(file.path, bytes[file.extension]) then
             written = written + 1
         else
             logger:warn("Could not overwrite Steam's cached icon " .. file.path)
@@ -1063,7 +1125,7 @@ function save_shortcut_icon(appid, png, steam_id)
         return { success = false, error = "Could not find your Steam account's grid folder." }
     end
     local path = fs.join(grid_dir, safe_appid .. "_icon.png")
-    if not utils.write_file(path, bytes) then
+    if not write_icon(path, bytes) then
         return { success = false, error = "Could not write the shortcut icon to the grid folder." }
     end
     return { success = true, path = path }

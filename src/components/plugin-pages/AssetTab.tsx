@@ -23,6 +23,7 @@ const AssetTab: FC<{ assetType: SGDBAssetType }> = ({ assetType }) => {
   const { get } = useSettings();
   const {
     loading: searchLoading,
+    searchFailed,
     assets,
     searchAndSetAssets,
     loadMore,
@@ -35,6 +36,7 @@ const AssetTab: FC<{ assetType: SGDBAssetType }> = ({ assetType }) => {
   const { appOverview, changeAssetFromUrl } = useSGDB();
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [sizingStyles, setSizingStyles] = useState<any>(undefined);
+  const [retry, setRetry] = useState(0);
   const [tabLoading, setTabLoading] = useState(true);
   const [scrollContainerHeight, setScrollContainerHeight] = useState<string>();
   const loading = useMemo(() => !(!searchLoading && !tabLoading), [searchLoading, tabLoading]);
@@ -118,14 +120,17 @@ const AssetTab: FC<{ assetType: SGDBAssetType }> = ({ assetType }) => {
   };
 
   useEffect(() => {
+    let active = true;
     (async () => {
       setTabLoading(true);
       const filters = await get(`filters_${assetType}`, null);
-      await searchAndSetAssets(assetType, 0, filters, () => {
-        setTabLoading(false);
+      if (!active) return;
+      searchAndSetAssets(assetType, 0, filters, () => {
+        if (active) setTabLoading(false);
       });
     })();
-  }, [searchAndSetAssets, assetType, get]);
+    return () => { active = false; };
+  }, [searchAndSetAssets, assetType, get, retry]);
 
   useEffect(() => {
     if (!intersectRef.current || loading || endReached) return;
@@ -224,7 +229,10 @@ const AssetTab: FC<{ assetType: SGDBAssetType }> = ({ assetType }) => {
             ))}
             {/* Load more if spinner in view */}
             <div ref={intersectRef} style={{ gridColumn: '1 / -1', height: '5px', marginBottom: scrollContainerHeight }} />
-            {assets.length === 0 && <div style={{ gridColumn: '1 / -1', justifySelf: 'center' }}>{t('Search_NoResults', 'No Results Found.', true)}</div>}
+            {/* Millennium: failed searches stay actionable. */}
+            {searchFailed && <Focusable role="button" className="DialogButton" style={{ gridColumn: '1 / -1' }}
+              onActivate={() => setRetry(x => x + 1)}>{t('Retry', 'Retry')}</Focusable>}
+            {!searchFailed && assets.length === 0 && <div style={{ gridColumn: '1 / -1', justifySelf: 'center' }}>{t('Search_NoResults', 'No Results Found.', true)}</div>}
           </>
         )}
       </Focusable>

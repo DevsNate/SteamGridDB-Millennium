@@ -18,6 +18,7 @@ import log from '../utils/log';
 import { ASSET_TYPE, MIMES, STYLES, DIMENSIONS } from '../constants';
 import getAppDetails from '../utils/getAppDetails';
 import showRestartConfirm from '../utils/showRestartConfirm';
+import { requireAccount, replaceArtwork } from '../../frontend/services/backend'; // Millennium: protect replacements.
 import getCurrentSteamUserId from '../utils/getCurrentSteamUserId';
 import getCustomLogoPosition from '../utils/getCustomLogoPosition';
 
@@ -103,7 +104,9 @@ export const SGDBContext = createContext({});
 
 // Millennium: Collections writes to an explicit app, so these take their target instead of the provider's state.
 export const artworkWriter = (appId: number, appOverview: AppStoreAppOverview | null) => {
+  const account = window.App?.m_CurrentUser?.strSteamID ?? '';
   const clearAsset: SGDBContextType['clearAsset'] = async (assetType) => {
+    requireAccount(account);
     assetType = getAmbiguousAssetType(assetType);
     if (assetType === ASSET_TYPE.icon) {
       if (appOverview?.BIsShortcut()) {
@@ -129,16 +132,20 @@ export const artworkWriter = (appId: number, appOverview: AppStoreAppOverview | 
   };
 
   const changeAsset: SGDBContextType['changeAsset'] = async (data, assetType) => {
+    requireAccount(account);
     assetType = getAmbiguousAssetType(assetType);
     try {
-      await clearAsset(assetType);
-      await SteamClient.Apps.SetCustomArtworkForApp(appId, data, 'png', assetType);
+      const slot = assetType;
+      await replaceArtwork(appId, slot, account,
+        () => clearAsset(slot),
+        () => SteamClient.Apps.SetCustomArtworkForApp(appId, data, 'png', slot));
 
       // force create a position json if no custom position is set yet
       // fixes blank logos on shortcuts
       if (assetType === ASSET_TYPE.logo && appOverview?.BIsShortcut()) {
         const logoPos = await getCustomLogoPosition(appId); // Loads from json
         if (!logoPos) {
+          requireAccount(account);
           await window.appDetailsStore.SaveCustomLogoPosition(appOverview, { pinnedPosition: 'BottomLeft', nWidthPct: 50, nHeightPct: 50 });
         }
       }
@@ -159,6 +166,7 @@ export const artworkWriter = (appId: number, appOverview: AppStoreAppOverview | 
   };
 
   const changeAssetFromUrl: SGDBContextType['changeAssetFromUrl'] = async (url, assetType, path = false) => {
+    requireAccount(account);
     assetType = getAmbiguousAssetType(assetType);
     if (assetType === ASSET_TYPE.icon) {
       if (appOverview?.BIsShortcut()) {
@@ -226,30 +234,16 @@ export const SGDBProvider: FC<{ children: ReactNode }> = ({ children }) => {
       };
 
       signal?.addEventListener('abort', abortHandler);
-      fetchNoCors(`${SGDB_API_BASE}${url}`, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          // Millennium: Our backend adds the user's key.
-        },
-      }).then((res) => {
-        log(res);
-        if (res.status !== 200 && res.status >= 500) {
-          return reject(new Error('SGDB API request failed'));
-        }
-
-        try {
-          res.json().then((assetRes) => {
-            if (!assetRes.success) {
-              const apiErr = new Error(assetRes.errors.join(', '));
-              (apiErr as any).status = res.status;
-              return reject(apiErr);
-            }
-            return resolve(assetRes.data);
+      // Millennium: return the complete JSON chain so malformed errors also settle.
+      fetchNoCors(`${SGDB_API_BASE}${url}`, { signal }).then(async (res) => {
+        const reply = await res.json();
+        if (!reply.success) {
+          const message = Array.isArray(reply.errors) && reply.errors.join(', ');
+          throw Object.assign(new Error(message || 'SteamGridDB API request failed'), {
+            status: res.status, retryAfter: reply.retry_after,
           });
-        } catch (err: any) {
-          return reject(new Error(err.message));
         }
+        resolve(reply.data);
       // Millennium: A failed backend call must end the request instead of leaving it pending.
       }).catch(reject).finally(() => {
         signal?.removeEventListener('abort', abortHandler);
@@ -294,7 +288,9 @@ export const SGDBProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
     const qs = getApiParams(assetType, filters, page);
     log('asset search', gameId, qs);
-    return await apiRequest(`/${type}/${gameId ? 'game' : 'steam'}/${gameId ?? appId}?${qs}`, signal);
+    const results = await apiRequest(`/${type}/${gameId ? 'game' : 'steam'}/${gameId ?? appId}?${qs}`, signal);
+    if (!Array.isArray(results)) throw new Error("SteamGridDB returned invalid artwork results.");
+    return results;
   }, [apiRequest, appId]);
 
   const getSgdbGame = useCallback(async (game: any) => {

@@ -53,6 +53,8 @@ When it looks right, select **Apply**. You can watch the progress or cancel, and
 
 <p align="center"><img src="docs/collections-review.jpg" width="75%"></p>
 
+Collections checks the file name, size and contents before treating existing artwork as its own. Images tracked only by size in older versions stay protected by default. Review those images before enabling **Replace My Custom Artwork**.
+
 Applied artwork has no undo, but any single image can be reset from the Manage tab. Collections are read from SteamGridDB's undocumented website API, and the tab is in English only for now.
 
 ## Settings

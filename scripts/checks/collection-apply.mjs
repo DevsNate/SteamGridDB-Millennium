@@ -438,7 +438,17 @@ assert.equal((await api.loadCollectionAssets(1, 'grid', 0)).assets[0].author, un
 // The write path, shared with the artwork tabs ----------------------------------------------------
 const writes = [];
 let downloadFails = false;
+const user = { strSteamID: '76561197960265729' };
+const finishes = [];
+const protection = load('frontend/services/backend.ts', { './sgdb-response': {} }, {
+  window: { App: { m_CurrentUser: user } },
+  backend: {
+    begin_artwork_update: async () => 'saved',
+    finish_artwork_update: async (_, success) => { finishes.push(success); return true; },
+  },
+});
 const useSGDB = load('src/hooks/useSGDB.tsx', {
+  '../../frontend/services/backend': protection,
   react: { createContext: () => ({}) },
   'react/jsx-runtime': { jsx() {}, jsxs() {} },
   '@decky/api': {
@@ -468,7 +478,7 @@ const useSGDB = load('src/hooks/useSGDB.tsx', {
     SetCustomArtworkForApp: async (...args) => writes.push(['set', ...args]),
     SetShortcutName: (...args) => writes.push(['name', ...args]),
   } },
-  window: { appDetailsStore: { SaveCustomLogoPosition: async (...args) => writes.push(['position', ...args]) } },
+  window: { App: {m_CurrentUser: user}, appDetailsStore: { SaveCustomLogoPosition: async (...args) => writes.push(['position', ...args]) } },
   setTimeout: callback => { callback(); },
 });
 await useSGDB.artworkWriter(10, apps.get(10)).changeAssetFromUrl('https://cdn/art.png', 'hero');
@@ -489,5 +499,13 @@ assert.equal(writes[0][1], 10);
 writes.length = 0;
 await useSGDB.artworkWriter(30, apps.get(30)).changeAsset('bytes', 'logo');
 assert.deepEqual(writes.map(entry => entry[0]), ['clear', 'set', 'position'], 'Shortcut logo positions stay supported');
+
+const originalUser = user.strSteamID;
+await assert.rejects(protection.replaceArtwork(10, 0, originalUser, async () => {}, async () => false), /rejected/);
+assert.equal(finishes.at(-1), false);
+await assert.rejects(protection.replaceArtwork(10, 0, originalUser, async () => { user.strSteamID = '76561197960265730'; },
+  async () => assert.fail('must not write across accounts')), /account changed/);
+assert.equal(finishes.at(-1), false);
+user.strSteamID = originalUser;
 
 console.log('Collection checks passed: tabs, IDs, paging, grid shapes, matching, custom-art protection, draft rules, game concurrency, cancel, failures, response validation and the write path.');

@@ -25,8 +25,9 @@ import leadingDebounce from '../utils/leadingDebounce';
 
 export type AssetSearchContextType = {
   loading: boolean;
+  searchFailed: boolean;
   assets: any[];
-  searchAndSetAssets: (assetType: SGDBAssetType, page: number, filters: any, onSuccess?: () => void) => Promise<void>;
+  searchAndSetAssets: (assetType: SGDBAssetType, page: number, filters: any, onFinish?: () => void) => void;
   loadMore: (assetType: SGDBAssetType, onSuccess?: (res: any[]) => void) => Promise<void>;
   externalSgdbData: any;
   openFilters: (assetType: SGDBAssetType) => void;
@@ -38,8 +39,6 @@ export type AssetSearchContextType = {
 }
 
 export const SearchContext = createContext({});
-
-let abortCont: AbortController | null = null;
 
 export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) => {
   const { set, get } = useSettings();
@@ -53,7 +52,10 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
   const [moreLoading, setMoreLoading] = useState(false);
   const [endReached, setEndReached] = useState(false);
   const [page, setPage] = useState(0);
-  const loadingMore = useRef(false);
+  // Millennium: independent desktop windows must never cancel each other.
+  const request = useRef<AbortController | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searching, setSearching] = useState(false);
 
   const showGameSelection = useCallback(() => {
     showModal(
@@ -69,26 +71,27 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
     );
   }, [appId, appOverview.display_name, searchGames, set]);
 
-  const searchAndSetAssets = useMemo(() => leadingDebounce(async (assetType: SGDBAssetType, page: number, filters: any, onSuccess?: () => void) => {
-    if (appOverview?.BIsModOrShortcut() && !selectedGame) return;
-    if (abortCont) abortCont?.abort();
-    abortCont = new AbortController();
-
+  const dispatch = useMemo(() => leadingDebounce(async (assetType: SGDBAssetType, page: number, filters: any, onFinish?: () => void) => {
+    const controller = new AbortController();
+    request.current = controller;
     try {
+      if (appOverview?.BIsModOrShortcut() && !selectedGame) return;
       setCurrentFilters(filters);
       setIsFilterActive(compareFilterWithDefaults(assetType, filters));
       const resp = await searchAssets(assetType, {
         gameId: selectedGame?.id,
         page,
         filters,
-        signal: abortCont.signal,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       log('search resp', assetType, resp);
       setAssets(resp);
       setEndReached(false);
       setPage(page + 1); // set to next page so correct page is requested when loadMore() is used
-      onSuccess?.();
     } catch (err: any) {
+      if (controller.signal.aborted) return;
+      setSearchFailed(true);
       if (err.name === 'AbortError') {
         log('Search Aborted');
       } else if (err?.status === 404) {
@@ -99,20 +102,39 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
           body: err.message,
           icon: <MenuIcon fill="#f3171e" />,
         });
-        if (selectedGame) {
-          set(`nonsteam_${appId}`, false);
-        }
+        // Keep a saved shortcut link through temporary API failures.
+      }
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setSearching(false);
+        onFinish?.();
       }
     }
-  }, 500), [appId, appOverview, searchAssets, showGameSelection, selectedGame, set]) as AssetSearchContextType['searchAndSetAssets'];
+  }, 500), [appId, appOverview, searchAssets, showGameSelection, selectedGame]);
+
+  const searchAndSetAssets = useCallback<AssetSearchContextType['searchAndSetAssets']>((...args) => {
+    request.current?.abort();
+    request.current = null;
+    setMoreLoading(false);
+    setAssets([]);
+    setSearching(true);
+    setSearchFailed(false);
+    dispatch(...args);
+  }, [dispatch]);
+
+  useEffect(() => () => {
+    dispatch.cancel();
+    request.current?.abort();
+    request.current = null;
+  }, [dispatch]);
 
   // Millennium: Requests the next page immediately, one at a time, instead of waiting out a debounce.
   const loadMore: AssetSearchContextType['loadMore'] = useMemo(() => async (assetType, onSuccess) => {
     if (appOverview?.BIsModOrShortcut() && !selectedGame) return;
-    if (loadingMore.current || assets.length === 0) return;
-    loadingMore.current = true;
-    if (abortCont) abortCont?.abort();
-    abortCont = new AbortController();
+    if (request.current || searching || assets.length === 0) return;
+    const controller = new AbortController();
+    request.current = controller;
 
     try {
       setMoreLoading(true);
@@ -120,11 +142,11 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
         page,
         gameId: selectedGame?.id,
         filters: currentFilters,
-        signal: abortCont.signal,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       log('search load more resp', resp);
       setAssets((assets) => [...assets, ...resp]);
-      setMoreLoading(false);
       if (resp.length > 0) {
         setPage((x) => x + 1);
       }
@@ -143,18 +165,18 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
         });
       }
     } finally {
-      loadingMore.current = false;
+      if (request.current === controller) {
+        request.current = null;
+        setMoreLoading(false);
+      }
     }
-  }, [appOverview, assets.length, currentFilters, page, searchAssets, selectedGame]);
+  }, [searching, appOverview, assets.length, currentFilters, page, searchAssets, selectedGame]);
 
   const handleFiltersSave = useCallback(async (assetType: SGDBAssetType, filters: any, game: any) => {
     const filtersChanged = !isEqual(filters, currentFilters);
     const gameChanged = game?.id !== selectedGame?.id;
     if (filtersChanged) {
-      setLoading(true);
-      searchAndSetAssets(assetType, 0, filters, () => {
-        setLoading(false);
-      });
+      if (!gameChanged) searchAndSetAssets(assetType, 0, filters);
       set(`filters_${assetType}`, filters, true);
       setCurrentFilters(filters);
     }
@@ -219,7 +241,8 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
   }, [getSgdbGame, selectedGame]);
 
   const value = useMemo(() => ({
-    loading,
+    loading: loading || searching,
+    searchFailed,
     assets,
     searchAndSetAssets,
     loadMore,
@@ -229,7 +252,7 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
     isFilterActive,
     moreLoading,
     endReached,
-  }), [loading, assets, searchAndSetAssets, loadMore, selectedGame, externalSgdbData, openFilters, isFilterActive, moreLoading, endReached]);
+  }), [loading, searching, searchFailed, assets, searchAndSetAssets, loadMore, selectedGame, externalSgdbData, openFilters, isFilterActive, moreLoading, endReached]);
 
   return (
     <SearchContext.Provider value={value}>
