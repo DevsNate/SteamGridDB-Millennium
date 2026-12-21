@@ -105,6 +105,8 @@ assert.match(sp, /=window\.__sgdbNavGlyph=[\w$]+\([\w$]+=>\{let\{button:[\w$]+,b
 const glyphSource = readFileSync(new URL('../../src/components/AdaptiveNavGlyph.tsx', import.meta.url), 'utf8');
 assert.doesNotMatch(glyphSource, /fakeRenderComponent|findModuleByExport/);
 assert.match(glyphSource, /__sgdbNavGlyph/);
+const fallback = readFileSync(new URL('../../frontend/steam/serve-fallbacks.tsx', import.meta.url), 'utf8');
+assert.doesNotMatch(fallback, /fakeRenderComponent/);
 
 const self = "(window.PLUGIN_LIST&&window.PLUGIN_LIST['steamgriddb'])";
 assert.match(sp, /&&this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\),(![\w$.]+\.BKioskModeLocked\(\))&&\(window\.PLUGIN_LIST&&window\.PLUGIN_LIST\['steamgriddb'\]\)\?\.libraryMenuItem\?\.\(\1\),/);

@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { fakeRenderComponent, findModuleByExport } from 'millennium';
+import { findModuleExport } from 'millennium';
 import { popupCreated, popupParams } from './serve-hooks';
 
 /**
@@ -14,20 +14,10 @@ type Unpatch = () => void;
 
 const unpatches: Unpatch[] = [];
 
-// Steam's library context menu class, rendered by an exported wrapper that only
-// passes navigation props. Found the way upstream's Decky plugin finds it.
-const findLibraryContextMenu = (): any => {
-  const module = findModuleByExport((exported: any) => typeof exported === 'function'
-    && exported.toString().includes('().LibraryContextMenu'));
-  if (!module) return null;
-
-  for (const exported of Object.values(module)) {
-    if (typeof exported !== 'function' || !exported.toString().includes('navigator:')) continue;
-    const type = fakeRenderComponent(exported)?.type;
-    if (typeof type?.prototype?.BuildManageSubmenu === 'function') return type;
-  }
-  return null;
-};
+// Inspect the exported class without running any UI before Steam is ready.
+const findLibraryContextMenu = () => findModuleExport((value: any) =>
+  typeof value === 'function' && typeof value.prototype?.BuildManageSubmenu === 'function'
+) as any;
 
 const hasServedCall = (target: object, name: string) => Object.getOwnPropertyNames(target).some((key) => {
   const value = Object.getOwnPropertyDescriptor(target, key)?.value;

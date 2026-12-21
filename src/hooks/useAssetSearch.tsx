@@ -211,14 +211,17 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     if (!appOverview) return;
+    let active = true;
     (async () => {
       setLoading(true);
       const game = await get(`nonsteam_${appId}`, false);
+      if (!active) return;
       if (game) {
         setSelectedGame(game);
       } else {
         if (appOverview.BIsModOrShortcut()) {
           const gameRes = await searchGames(appOverview.display_name);
+          if (!active) return;
           if (gameRes.length) {
             setSelectedGame(gameRes[0]);
             // Millennium: Remember automatic shortcut matches as well as manual choices.
@@ -230,14 +233,17 @@ export const AssetSearchContext: FC<{ children: ReactNode }> = ({ children }) =>
       }
       setLoading(false);
     })();
+    return () => { active = false; };
   }, [appOverview, appId, get, searchGames, set, showGameSelection]);
 
   useEffect(() => {
+    setExternalSgdbData(null);
     if (!selectedGame) return;
-    (async () => {
-      const sgdbGame = await getSgdbGame(selectedGame);
-      setExternalSgdbData(sgdbGame.external_platform_data);
-    })();
+    let active = true;
+    void getSgdbGame(selectedGame).then((game) => {
+      if (active) setExternalSgdbData(game?.external_platform_data);
+    });
+    return () => { active = false; };
   }, [getSgdbGame, selectedGame]);
 
   const value = useMemo(() => ({

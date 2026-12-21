@@ -13,13 +13,11 @@ import {
 } from '@decky/ui';
 import {
   FC,
-  useMemo,
   useState,
   useEffect,
   useRef,
   VFC,
 } from 'react';
-import debounce from 'just-debounce';
 import { SiSteam, SiEpicgames, SiOrigin, SiUbisoft, SiBattledotnet } from 'react-icons/si';
 import { IconType } from 'react-icons';
 
@@ -44,11 +42,11 @@ const GameLabel: FC<{game: any}> = ({ game }) => (
   <span className="gamelabel">
     <Marquee>{game.name}</Marquee>
     {game.release_date && <span className="release-date">({utcYear(game.release_date)})</span>}
-    {(game.types.length > 0) && (
+    {(Array.isArray(game.types) && game.types.length > 0) && (
       <span className="platform-types">
         {game.types.map((x: string) => {
           const PlatformLogo = platformTypeMap[x];
-          return <PlatformLogo key={x} />;
+          return PlatformLogo ? <PlatformLogo key={x} /> : null;
         })}
       </span>
     )}
@@ -74,6 +72,7 @@ const SearchTextField: FC<TextFieldProps> = (props) => {
     };
 
     const input = fieldRef.current?.m_elInput;
+    if (!input) return;
     input.addEventListener('vgp_oncancel', onCancel);
     input.addEventListener('vgp_onok', onCancel);
     return () => {
@@ -117,20 +116,28 @@ const GameSelectionModal: FC<{
     closeModal?.();
   };
 
-  const handleSearch = useMemo(() => debounce(async (term) => {
-    if (!term) {
-      setLoading(false);
-      return;
-    }
-    const resp = await searchGames(term);
-    setGames(resp);
-    setLoading(false);
-  }, 600), [searchGames]);
-
+  // Millennium: search the prefilled title immediately. Only debounce typing.
   useEffect(() => {
-    setLoading(true);
-    handleSearch(value);
-  }, [handleSearch, value]);
+    const term = value.trim();
+    setGames([]);
+    setLoading(!!term);
+    if (!term) return;
+
+    let active = true;
+    const search = async () => {
+      const results = await searchGames(term);
+      if (active) {
+        setGames(results);
+        setLoading(false);
+      }
+    };
+    const timer = value === defaultTerm ? undefined : setTimeout(search, 300);
+    if (timer === undefined) void search();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [value, defaultTerm, searchGames]);
 
   return (
     <ModalRoot className="sgdb-modal sgdb-modal-gameselect" closeModal={closeModal}>

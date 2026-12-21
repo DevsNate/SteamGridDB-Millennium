@@ -84,3 +84,41 @@ assert.ok(signals.at(-1).aborted);
 timers.shift().callback();
 await settle();
 assert.equal(finished, 4, 'only latest search completes');
+
+// Game picker: run the real effect against delayed, out-of-order results.
+{
+  let effect, query, pendingTimer;
+  const replies = [], results = [];
+  const picker = load('../../src/modals/GameSelectionModal.tsx', {
+    require: name => name === 'react' ? {
+      useEffect: fn => { effect = fn; },
+      useState: initial => typeof initial === 'string' ? [query] : [initial, v => {
+        if (Array.isArray(v)) results.push([...v]);
+      }],
+    } : { jsx: () => ({}), jsxs: () => ({}) },
+    setTimeout: fn => { pendingTimer = fn; return 1; },
+    clearTimeout: id => { if (id) pendingTimer = undefined; },
+  }).default;
+  const run = text => {
+    query = text;
+    picker({ defaultTerm: 'First', searchGames: term => new Promise(resolve => replies.push({ term, resolve })) });
+    return effect();
+  };
+  const cancel = run('First');
+  assert.equal(replies[0].term, 'First');
+  cancel();
+  run('Se')();
+  assert.equal(pendingTimer, undefined);
+  const close = run('Second');
+  assert.equal(replies.length, 1);
+  const latest = pendingTimer();
+  replies[1].resolve(['new']);
+  await latest;
+  replies[0].resolve(['old']);
+  await Promise.resolve();
+  assert.deepEqual(results.at(-1), ['new']);
+  close();
+  run(' ');
+  assert.deepEqual(results.at(-1), []);
+  assert.equal(replies.length, 2);
+}

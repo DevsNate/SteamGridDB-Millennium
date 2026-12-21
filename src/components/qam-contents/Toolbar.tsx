@@ -155,7 +155,7 @@ const Toolbar = forwardRef(({
         {(
           externalSgdbData &&
           Object.keys(externalSgdbData).length !== 0 &&
-          externalSgdbData?.steam[0]?.metadata[defaultAssetMap[assetType]]
+          externalSgdbData?.steam?.[0]?.metadata?.[defaultAssetMap[assetType]]
         ) && (
           <DialogButton
             noFocusRing
