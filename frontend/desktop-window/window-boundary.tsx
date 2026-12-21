@@ -73,7 +73,6 @@ export const PageWindowBoundary = ({ desktop = false, children }: { desktop?: bo
     const stopHeader = desktop ? observeDesktopHeader(node) : undefined;
     const restoreTheme = desktop ? isolateFromTheme(node.ownerDocument) : undefined;
     const restoreDesktopUI = desktop ? dropDesktopUIClass(node.ownerDocument) : undefined;
-    // After isolation: Follow theme asks it to let the theme's own file through.
     const stopAppearance = desktop ? startAppearance(node.ownerDocument) : undefined;
     release.current = () => { stopAppearance?.(); restoreDesktopUI?.(); restoreTheme?.(); stopHeader?.(); unregister(); };
   }, [desktop]);

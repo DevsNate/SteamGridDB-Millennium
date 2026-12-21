@@ -1,6 +1,8 @@
 import { MenuItem } from 'millennium';
 import { attachLibraryStyles } from '../library/styles';
 import { BIG_PICTURE_POPUP, getSteamBigPictureWindow } from './windows';
+import { isolateFromTheme } from '../desktop-window/theme-isolation';
+import { startAppearance } from '../desktop-window/appearance';
 
 // Steam's EPopupCreationFlags.Resizable.
 const POPUP_RESIZABLE = 16;
@@ -41,10 +43,24 @@ export const popupParams = (name: string, params: any) => {
 export const popupCreated = (name: string, popup: Window) => {
   try {
     if (BIG_PICTURE_POPUP.test(name)) attachLibraryStyles(popup);
-    else if (name === POPOUT_NAME) trackPopoutGeometry(popup);
+    else if (name === POPOUT_NAME) {
+      trackPopoutGeometry(popup);
+      startEarlyAppearance(popup);
+    }
   } catch (error) {
     console.error('[SteamGridDB] Popup setup', error);
   }
+};
+
+// Steam shows its loading screen in the popout before our page mounts. Theme isolation and the
+// Appearance colours start here, so that screen already has the window's colours instead of
+// flashing Steam's blue. The page joins the same per-document instances when it mounts.
+const startEarlyAppearance = (popup: Window) => {
+  const doc = popup.document;
+  if (!doc?.head) return;
+  const restoreTheme = isolateFromTheme(doc);
+  const stopAppearance = startAppearance(doc);
+  popup.addEventListener('pagehide', () => { stopAppearance(); restoreTheme(); }, { once: true });
 };
 
 const trackPopoutGeometry = (popup: any) => {

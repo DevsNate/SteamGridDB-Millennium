@@ -16,6 +16,7 @@ import { PluginSettingsPage } from './settings/panel';
 import { initializeLibraryPatches, disposeLibraryPatches } from './library/patches';
 import { loadPluginAssets } from './services/plugin-assets';
 import { loadSettings } from './settings/store';
+import { prepareAppearance } from './desktop-window/appearance';
 import { restoreAppOverviews } from './steam/app-overview-refresh';
 
 const normalizeAppIdText = (value: unknown): string | null => {
@@ -71,7 +72,10 @@ const SteamGridDBRoute = () => {
 // Routes, popouts, and plugin lifecycle ---------------------------------
 
 // One config read; the patches then apply saved settings synchronously.
-void loadSettings().then(initializeLibraryPatches);
+void loadSettings().then(() => {
+  initializeLibraryPatches();
+  prepareAppearance();
+});
 void loadPluginAssets();
 attachExistingBigPicture();
 

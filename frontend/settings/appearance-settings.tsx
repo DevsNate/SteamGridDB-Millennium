@@ -7,13 +7,11 @@ import { onSettingChanged, writeSetting } from './store';
 const options: Array<{ data: AppearanceMode; label: string }> = [
   { data: 'default', label: 'Default' },
   { data: 'fluent', label: 'Fluent' },
-  { data: 'theme', label: 'Follow Theme' },
 ];
 
 const descriptions: Record<AppearanceMode, string> = {
   default: 'Big Picture’s own colors.',
   fluent: 'Neutral grays and the Segoe font, to match Fluenty.',
-  theme: 'Uses the file your theme provides for this window. With a theme that has none, the window looks like Default.',
 };
 
 export const AppearanceSettings = () => {

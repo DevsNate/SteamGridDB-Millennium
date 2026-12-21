@@ -144,6 +144,7 @@ assert.equal(guard({ PLUGIN_LIST: { steamgriddb: { popupParams: () => 2 } } }), 
 // The frontend side of the hooks.
 const { default: ts } = await import('typescript');
 const attached = [];
+const early = [];
 const restore = new Map([['SteamGridDBDesktopPopout', 'saved-geometry']]);
 const hooks = {};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../../frontend/steam/serve-hooks.tsx', import.meta.url), 'utf8'), {
@@ -156,6 +157,8 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../../frontend/steam
     'react/jsx-runtime': { jsx: (type, props, key) => ({ type, props, key }) },
     '../library/styles': { attachLibraryStyles: (owner) => attached.push(owner) },
     './windows': { BIG_PICTURE_POPUP: /^SP BPM(_uid\d+)?$/ },
+    '../desktop-window/theme-isolation': { isolateFromTheme: (doc) => { early.push(['isolate', doc]); return () => early.push(['restore', doc]); } },
+    '../desktop-window/appearance': { startAppearance: (doc) => { early.push(['appearance', doc]); return () => early.push(['stop', doc]); } },
   })[name],
 });
 const other = { eCreationFlags: 1 };
@@ -169,6 +172,13 @@ hooks.popupCreated('SP BPM_uid0', bigPicture);
 hooks.popupCreated('SP Desktop_uid0', {});
 assert.deepEqual(attached, [bigPicture], 'Only Big Picture windows get library styles');
 assert.doesNotThrow(() => hooks.popupCreated('SteamGridDB', { get SteamClient() { throw Error('gone'); } }), 'Hooks never throw into Steam');
+// The popout's colours start before Steam's loading screen paints, and stop when it closes.
+const popoutDoc = { head: {} };
+let hide;
+hooks.popupCreated('SteamGridDB', { document: popoutDoc, addEventListener: (type, fn) => { if (type === 'pagehide') hide = fn; } });
+assert.deepEqual(early, [['isolate', popoutDoc], ['appearance', popoutDoc]], 'Isolation, then appearance, at creation');
+hide();
+assert.deepEqual(early.slice(2), [['stop', popoutDoc], ['restore', popoutDoc]], 'Both released when the popout closes');
 const opened = [];
 const item = hooks.createLibraryMenuItem((appid) => opened.push(appid));
 assert.equal(item([{ appid: 1 }, { appid: 2 }]), null, 'No item for a multi-selection');

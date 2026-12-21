@@ -1,5 +1,5 @@
 // The desktop window's Appearance setting: which colours are rewritten, that a declaration block
-// restores exactly, and that the theme's file is the only theme stylesheet isolation lets through.
+// restores exactly, maps each stylesheet once, and that isolation switches every theme sheet off.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -66,9 +66,28 @@ assert.doesNotMatch(layered[0].to, /initial/);
 const appearanceSource = readFileSync(new URL('../../frontend/desktop-window/appearance.ts', import.meta.url), 'utf8');
 assert.ok(appearanceSource.includes('saved.set(style, style.cssText)'), 'the original block text is saved before rewriting');
 assert.ok(appearanceSource.includes('style.cssText = text'), 'restore writes the whole block back');
+assert.ok(/mapped\.has\(sheet\)/.test(appearanceSource) && /mapped\.add\(sheet\)/.test(appearanceSource), 'each stylesheet is mapped once, not on every change');
 
-// Theme isolation: every theme stylesheet is switched off, except a file named steamgriddb.css
-// while it is allowed, and switching the allowance off turns that file off again.
+// Plans: a rule's changes are found by its index path, Steam's files are kept for the next
+// window, and the plugin's own (inline) sheets are not.
+const remapModule = load('frontend/desktop-window/appearance-remap.ts');
+const plans = load('frontend/desktop-window/appearance-plans.ts', {
+  require: (name) => (name === './appearance-remap' ? remapModule : undefined), performance, setTimeout,
+});
+const navy = () => ({ type: 1, style: block([['background-color', ['rgb(14, 20, 27)', '']]]) });
+const plain = () => ({ type: 1, style: block([['width', ['1px', '']]]) });
+const media = (...rules) => ({ type: 4, cssRules: rules });
+const fontFace = () => ({ type: 5, style: block([['color', ['rgb(139, 146, 154)', '']]]) });
+const steamFile = { href: 'https://steamloopback.host/css/chunk~a.css', cssRules: [plain(), navy(), media(plain(), navy()), fontFace()] };
+const plan = plans.planSheet(steamFile);
+assert.equal(JSON.stringify(plan.map((entry) => entry.path)), JSON.stringify([[1], [2, 1]]), 'changed rules by path, nested ones too, no font faces');
+assert.equal(plans.storedPlan({ href: steamFile.href }), plan, "Steam's file is kept for the next window");
+const inline = { href: null, cssRules: [navy()] };
+assert.equal(plans.planSheet(inline).length, 1);
+assert.equal(plans.storedPlan(inline), undefined, 'inline sheets are not kept');
+
+// Theme isolation: every theme stylesheet is switched off, a theme's steamgriddb.css included,
+// and releasing puts each one back.
 class HTMLLinkElement {
   constructor(href, id = '') { this.href = href; this.id = id; this.media = null; this.ownerDocument = doc; }
   getAttribute() { return this.media; }
@@ -90,14 +109,8 @@ nodes.push(themeFile, themeMain, steam, elsewhere);
 const isolation = load('frontend/desktop-window/theme-isolation.ts', { window: doc.defaultView, WeakMap, Map, Set, Array });
 const release = isolation.isolateFromTheme(doc);
 assert.deepEqual([themeFile.media, themeMain.media, steam.media, elsewhere.media], ['not all', 'not all', null, null]);
-assert.equal(isolation.hasThemeFile(doc), true);
-isolation.setThemeFileAllowed(doc, true);
-assert.deepEqual([themeFile.media, themeMain.media], [null, 'not all'], 'only the theme file comes through');
-isolation.setThemeFileAllowed(doc, false);
-assert.equal(themeFile.media, 'not all');
+assert.equal(isolation.setThemeFileAllowed, undefined, 'no theme file door');
 release();
 assert.deepEqual([themeFile.media, themeMain.media], [null, null], 'releasing restores every stylesheet');
-nodes.splice(0, 1);
-assert.equal(isolation.hasThemeFile(doc), false);
 
-console.log('Appearance checks passed: blue-greys only, surfaces take factor and lift, text keeps brightness, var() fallbacks, layered backgrounds, whole-block restore, and the theme file door.');
+console.log('Appearance checks passed: blue-greys only, surfaces take factor and lift, text keeps brightness, var() fallbacks, layered backgrounds, whole-block restore, one pass per stylesheet, plans reused across windows, and isolation with no theme file door.');
