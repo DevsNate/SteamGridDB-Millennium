@@ -1,5 +1,6 @@
 ## SteamGridDB 1.3.1
 
+- Desktop artwork windows prepare Fluent styles before rendering. Tag placement uses the width of the artwork window.
 - Game search starts immediately for a prefilled title and ignores outdated results when you type or close the picker.
 - Fixed a Big Picture Library startup error caused by looking up controller button prompts before Steam finished signing in.
 - Failed artwork searches now stop loading and offer Retry. A missing game opens the game picker. Rate limits show the wait time when SteamGridDB provides it in seconds.
@@ -17,6 +18,8 @@ Updating from an older version: replace the old `steamgriddb.star` and restart S
 
 ## Requirements
 
-- A Starlight-capable Millennium (tested on Windows with v3.8.0).
+- A Starlight-capable Millennium.
 - Your own free [SteamGridDB API Key](https://www.steamgriddb.com/profile/preferences/api).
 - On the desktop, the settings are in Millennium's plugin settings. In Big Picture, the optional [Plugins Hub](https://github.com/DevsNate/PluginsHub-Millennium) plugin shows them in Quick Access.
+
+Tested on Windows with Steam build 1797451042 and a local build of Millennium 3.8.0.

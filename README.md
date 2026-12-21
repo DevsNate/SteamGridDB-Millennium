@@ -29,6 +29,8 @@ Select **Change Artwork...** from a game's menu: right-click a game on the deskt
 
 <img src="docs/contextmenu-bigpicture.png" height="300px"> <img src="docs/contextmenu-desktop.png" height="300px">
 
+If an artwork search fails, use **Retry**. If SteamGridDB returns a rate limit with a wait time, wait that long before retrying. You can open a second artwork window without canceling the first window's search.
+
 ## Collections
 Pick any SteamGridDB collection, and the **Collections** tab goes through all of it for you: it finds every game in it that you own, lets you choose between versions, and keeps the artwork you set yourself. You see every change before anything is written, then your whole library is restyled in one go.
 
@@ -69,7 +71,7 @@ The plugin uses your own SteamGridDB API Key, which is free with a SteamGridDB a
 ## Installation
 1. Install [Millennium](https://steambrew.app)
 2. Download the latest release from [Releases](https://github.com/DevsNate/SteamGridDB-Millennium/releases)
-3. Copy `steamgriddb.star` into `Steam/millennium/plugins` (requires a Starlight-capable Millennium, verified with v3.6.2)
+3. Copy `steamgriddb.star` into `Steam/millennium/plugins` (requires a Starlight-capable Millennium)
 4. Restart Steam and enable SteamGridDB in Millennium's plugin settings
 
 ## Files the plugin writes
