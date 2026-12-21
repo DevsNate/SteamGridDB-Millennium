@@ -1,5 +1,6 @@
 ## SteamGridDB 1.3.1
 
+- Fixed a Big Picture Library startup error caused by looking up controller button prompts before Steam finished signing in.
 - Failed artwork searches now stop loading and offer Retry. A missing game opens the game picker. Rate limits show the wait time when SteamGridDB provides it in seconds.
 - Opening a second artwork window no longer cancels the first window's search. A temporary outage leaves saved shortcut matches in place.
 - Collections checks the contents of existing artwork before replacing it. Older records with only the file size stay protected by default.

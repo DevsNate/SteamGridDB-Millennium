@@ -1191,7 +1191,17 @@ local SELF = [[(window.PLUGIN_LIST&&#{{self}})]]
 -- Steam's main UI code: sp.js until December 2026, then split into hashed chunk files.
 local STEAM_UI_JS = [[sp\.js|chunk~[0-9a-f]+\.js]]
 
+-- Capture the native button glyph at its declaration without invoking it.
+local GLYPH = [[=([\w$]+\([\w$]+=>\{let\{button:[\w$]+,bKnockout:[\w$]+,bAllowKeyboard:)]]
+
 local patches = {
+    {
+        file = STEAM_UI_JS,
+        find = GLYPH,
+        transforms = {
+            { match = GLYPH, replace = [[=window.__sgdbNavGlyph=\1]] },
+        },
+    },
     -- "Change Artwork..." after Manage in the library context menu, under the
     -- same kiosk-mode gate, on every render of the menu. The gate is `!a.b.BKioskModeLocked()`
     -- in older builds and `!a.BKioskModeLocked()` in newer ones. Millennium applies plugins'

@@ -101,6 +101,11 @@ for (const [file, find, transforms] of patches) {
 for (const [name, text] of patched) assertParses(name, text, `Patched ${name} must still parse`);
 const sp = [...patched.values()].join('\n');
 
+assert.match(sp, /=window\.__sgdbNavGlyph=[\w$]+\([\w$]+=>\{let\{button:[\w$]+,bKnockout:[\w$]+,bAllowKeyboard:/);
+const glyphSource = readFileSync(new URL('../../src/components/AdaptiveNavGlyph.tsx', import.meta.url), 'utf8');
+assert.doesNotMatch(glyphSource, /fakeRenderComponent|findModuleByExport/);
+assert.match(glyphSource, /__sgdbNavGlyph/);
+
 const self = "(window.PLUGIN_LIST&&window.PLUGIN_LIST['steamgriddb'])";
 assert.match(sp, /&&this\.BuildManageSubmenu\(([\w$]+),[\w$]+,[\w$]+\),(![\w$.]+\.BKioskModeLocked\(\))&&\(window\.PLUGIN_LIST&&window\.PLUGIN_LIST\['steamgriddb'\]\)\?\.libraryMenuItem\?\.\(\1\),/);
 assert.match(sp, /static CreatePopup\(([\w$]+),([\w$]+)\)\{\2=\(window\.PLUGIN_LIST&&window\.PLUGIN_LIST\['steamgriddb'\]\)\?\.popupParams\?\.\(\1,\2\)\?\?\2;/);
